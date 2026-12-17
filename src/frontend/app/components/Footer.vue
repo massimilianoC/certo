@@ -3,6 +3,8 @@
 const branding = useBranding()
 const { t } = useI18n() // FORK: piè di pagina in italiano e inglese
 const org = { org: branding.orgName }
+// FORK: il sorgente può essere un archivio del portale (download) o un repository pubblico (link)
+const sourceIsArchive = /\.(?:tar\.gz|tgz|zip)$/i.test(branding.sourceUrl)
 // FORK: indirizzo di supporto composto solo al clic (non leggibile dai raccoglitori di email)
 const [supportUser, supportDomain] = branding.supportEmail ? branding.supportEmail.split('@') : ['', '']
 const supportLabel = supportUser ? `${supportUser} [at] ${supportDomain}` : ''
@@ -38,7 +40,7 @@ function writeSupport() {
       </nav>
       <p class="text-xs text-gray-600">
         {{ t('pub.footer.softwareBefore') }} <a class="underline" href="https://github.com/Schroedinger-Hat/certo" rel="noopener noreferrer">CERTo</a> {{ t('pub.footer.softwareAfter') }}
-        <a class="underline" :href="branding.sourceUrl" download>{{ t('pub.footer.source') }}</a>.
+        <a class="underline" :href="branding.sourceUrl" :download="sourceIsArchive || undefined" :rel="sourceIsArchive ? undefined : 'noopener noreferrer'">{{ t('pub.footer.source') }}</a>.
       </p>
     </div>
   </footer>

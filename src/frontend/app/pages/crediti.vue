@@ -1,6 +1,7 @@
 <!-- FORK: crediti, licenze e codice sorgente (AGPL-3.0 §13) -->
 <script setup lang="ts">
 const branding = useBranding()
+const sourceIsArchive = /\.(?:tar\.gz|tgz|zip)$/i.test(branding.sourceUrl) // FORK: archivio o repository
 useHead({ title: 'Crediti e licenze' })
 
 const libraries = [
@@ -34,11 +35,21 @@ const libraries = [
         <a class="underline" href="https://www.gnu.org/licenses/agpl-3.0.html" rel="noopener noreferrer">GNU Affero General Public License v3.0</a>.
         {{ branding.orgName || 'Il gestore del servizio' }} lo ha modificato. Come prevede la licenza, il codice sorgente della versione in esercizio è a disposizione di chi usa il servizio:
       </p>
-      <p>
+      <!-- FORK: repository pubblico (NUXT_PUBLIC_SOURCE_URL) oppure archivio servito dal portale -->
+      <p v-if="sourceIsArchive">
         <a class="inline-block px-5 py-2 rounded-full border border-gray-300 font-medium hover:border-[var(--brand-primary)]" :href="branding.sourceUrl" download>
           Scarica il codice sorgente (tar.gz)
         </a>
         <a class="ml-3 underline text-sm" href="/sorgente/VERSIONE.txt">versione</a>
+      </p>
+      <p v-else>
+        <a class="inline-block px-5 py-2 rounded-full border border-gray-300 font-medium hover:border-[var(--brand-primary)]" :href="branding.sourceUrl" rel="noopener noreferrer">
+          Codice sorgente di questa versione
+        </a>
+        <span class="ml-3 text-sm">
+          oppure <a class="underline" href="/sorgente/sorgente.tar.gz" download>scarica l'archivio (tar.gz)</a>
+          · <a class="underline" href="/sorgente/VERSIONE.txt">versione</a>
+        </span>
       </p>
       <p class="text-sm text-text-secondary">
         Progetto originale: <a class="underline" href="https://github.com/Schroedinger-Hat/certo" rel="noopener noreferrer">github.com/Schroedinger-Hat/certo</a>.

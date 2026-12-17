@@ -54,7 +54,7 @@ Le chiavi `NUXT_PUBLIC_*` si leggono anche all'avvio, senza ricostruire.
 | `NUXT_PUBLIC_ORG_NAME` | Ente che gestisce il servizio. Se è vuoto, le frasi non citano un nome |
 | `NUXT_PUBLIC_ORG_URL` | Sito dell'ente |
 | `NUXT_PUBLIC_SUPPORT_EMAIL` | Contatto di supporto nel footer |
-| `NUXT_PUBLIC_SOURCE_URL` | Archivio del sorgente AGPL. Predefinito `/sorgente/sorgente.tar.gz`: il file va messo in `public/sorgente/` prima della build (per esempio `git archive --format=tar.gz -o src/frontend/public/sorgente/sorgente.tar.gz HEAD`), altrimenti il link non funziona |
+| `NUXT_PUBLIC_SOURCE_URL` | Sorgente AGPL della versione in esercizio: un repository pubblico fermo su quella versione (per esempio l'URL di un tag su GitHub) oppure un archivio. Predefinito `/sorgente/sorgente.tar.gz`: il file va messo in `public/sorgente/` prima della build (per esempio `git archive --format=tar.gz -o src/frontend/public/sorgente/sorgente.tar.gz HEAD`), altrimenti il link non funziona. Con un repository, crediti e piè di pagina mostrano un link e l'archivio resta come alternativa |
 | `NUXT_API_URL_SERVER` | URL del backend usato solo lato server (SSR), es. `http://127.0.0.1:1337`. Consigliato: evita il giro dal proxy e il limite di frequenza condiviso tra tutti i visitatori |
 
 ## Cosa resta fuori dal codice
