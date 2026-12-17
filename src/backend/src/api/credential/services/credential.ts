@@ -5,6 +5,12 @@
 import { getNotificationProvider } from './notification-providers'
 import { channelAlerts } from './channel-alerts/index'
 import { credentialsIssuedTotal } from '../../../monitoring/metrics'
+import { signIssuance } from '../../../openbadges/ob3/runtime' // FORK: firma OB3
+import { buildKit, kitFileName } from '../../../openbadges/kit/kit' // FORK: kit allegato all'email
+import { safeMessage } from '../../../openbadges/safe-error'
+import { randomUUID } from 'node:crypto' // FORK (F-12)
+import { scheduleArchive } from '../../../openbadges/archive/archive' // FORK: archivio di processo
+import type { PersonalId } from '../../../openbadges/identity/personal-id' // FORK: identificativo personale
 
 export default ({ strapi }) => ({
   /**
@@ -15,12 +21,23 @@ export default ({ strapi }) => ({
    * @param {string} expirationDate - Optional expiration date for the credential
    * @param {number} [actorId] - The users-permissions user id of the caller, for the audit log
    */
-  async issue(achievement, recipient, evidence = [], expirationDate = undefined, actorId = undefined) {
+  async issue(achievement, recipient, evidence = [], expirationDate = undefined, actorId = undefined, options: { trustedId?: boolean } = {}) {
     try {
-      const recipientEntity = await this.findOrCreateRecipientProfile(recipient)
+      // FORK (F-09): l'id del profilo destinatario vale solo dai chiamanti interni
+      // (rinnovo, emissioni programmate), mai dal corpo della richiesta.
+      // FORK: avvisi non bloccanti (stesso identificativo con un nome diverso, ...)
+      const warnings: string[] = Array.isArray(recipient?.warnings) ? [...recipient.warnings] : []
+      const recipientEntity = await this.findOrCreateRecipientProfile(recipient, { ...options, warnings })
+      const personalId: PersonalId | undefined = recipient?.personalId || undefined
 
-      // Find or create user associated with the profile
-      await this.findOrCreateUser(recipientEntity)
+      // FORK: niente account per i destinatari:
+      // ricevono l'email con il link alla verifica e al kit.
+      // await this.findOrCreateUser(recipientEntity)
+
+      // FORK: il nome indicato nell'emissione vale per questa credenziale. Il profilo
+      // destinatario è cercato per email e conserva il nome della prima emissione,
+      // che prima finiva su tutte le credenziali successive con la stessa email.
+      const recipientName = String(recipient.name || '').trim() || recipientEntity.name
 
       // Generate a unique credential ID
       const credentialId = `urn:uuid:${this.generateUUID()}`
@@ -39,8 +56,26 @@ export default ({ strapi }) => ({
         publishedAt: new Date(),
         ...(expirationDate ? { expirationDate: new Date(expirationDate) } : {})
       }
-      // Generate cryptographic proof (JWS)
-      const proof = await this.generateProof(credentialPayload.issuer, credentialPayload)
+      // FORK: senza emittente le query successive falliscono con errori SQL poco chiari
+      if (!credentialPayload.issuer) {
+        throw new Error('Achievement senza profilo emittente (creator): emissione impossibile')
+      }
+
+      // FORK: firma OB3 VC-JWT RS256 al momento dell'emissione, al posto del
+      // vecchio proof CERTo (non conforme). Senza configurazione OB3 l'emissione
+      // fallisce: nessun ripiego su una firma non verificabile da terzi.
+      const issuedAt = credentialPayload.issuanceDate
+      const ob3 = await signIssuance(strapi, {
+        credentialId,
+        issuanceDate: issuedAt,
+        expirationDate: credentialPayload.expirationDate,
+        recipientEmail: recipientEntity.email,
+        recipientName, // FORK: nome in chiaro nella credenziale firmata
+        personalId, // FORK: identificativo personale (hash con sale)
+        name: achievement.name,
+        description: achievement.description,
+        achievementId: achievement.id,
+      })
 
       // Reserve a slot for this credential in the issuer's revocation
       // status list (StatusList2021), creating the list on first use.
@@ -58,10 +93,21 @@ export default ({ strapi }) => ({
           achievement: achievement.id,
           issuer: achievement.creator?.id,
           recipient: recipientEntity.id,
-          issuanceDate: new Date(),
+          issuanceDate: issuedAt, // FORK: stessa data firmata nel JWT
           revoked: false,
           publishedAt: new Date(),
-          proof: [proof],
+          // FORK: niente proof CERTo; la credenziale firmata è ob3Jwt (immutabile).
+          ob3Jwt: ob3.ob3Jwt,
+          ob3Sha256: ob3.ob3Sha256,
+          recipientName, // FORK: nome del destinatario per questa credenziale
+          recipientEmail: recipientEntity.email, // FORK: email a cui è stata inviata (vista operatore)
+          // FORK: dati del destinatario al momento dell'emissione (registro, archivio, attestato)
+          recipientGivenName: recipient?.givenName || null,
+          recipientFamilyName: recipient?.familyName || null,
+          recipientIdType: personalId?.type || null,
+          recipientIdNumber: personalId?.number || null,
+          recipientIdCountry: personalId?.country || null,
+          emailStatus: recipientEntity.email ? 'pending' : 'no-email',
           statusList: statusList.id,
           statusListIndex,
           ...(expirationDate ? { expirationDate: new Date(expirationDate) } : {})
@@ -130,6 +176,19 @@ export default ({ strapi }) => ({
 
           const frontendUrl = strapi.config.get('frontend.url', 'http://localhost:3000')
 
+          // FORK: allega attestato PDF e kit ZIP generati dal server; se il kit non si
+          // genera, l'email parte comunque con il link alla verifica.
+          let attachments
+          try {
+            const kit = await buildKit(strapi, credential.credentialId)
+            attachments = [
+              { filename: kitFileName(kit.baseName, 'attestato.pdf'), content: kit.files['attestato.pdf'], contentType: 'application/pdf' },
+              { filename: kitFileName(kit.baseName, 'kit.zip'), content: kit.files['kit.zip'], contentType: 'application/zip' },
+            ]
+          } catch (kitError) {
+            strapi.log.error(`[ob3-mail] kit non allegato per ${credential.credentialId}: ${kitError.message}`)
+          }
+
           const notificationProvider = getNotificationProvider(strapi)
           await notificationProvider.sendCredentialIssued({
             to: recipientEntity.email,
@@ -137,13 +196,27 @@ export default ({ strapi }) => ({
             credential,
             frontendUrl,
             user,
+            attachments,
           })
 
           emailSent = true
+          // FORK: esito dell'invio sulla credenziale (vista operatore)
+          await strapi.db.query('api::credential.credential').update({
+            where: { id: credential.id },
+            data: { emailStatus: 'sent', emailSentAt: new Date(), emailError: null },
+          })
+          strapi.log.info(`[ob3-mail] email di emissione inviata per ${credential.credentialId} (allegati: ${attachments ? 'sì' : 'no'})`)
         }
       } catch (e) {
-        console.error('Failed to send notification email:', e)
+        // FORK: riga leggibile nel log (prima solo lo stack di nodemailer)
+        strapi.log.error(`[ob3-mail] email di emissione NON inviata per ${credential.credentialId}: ${e.message}`)
         emailError = e.message
+        try {
+          await strapi.db.query('api::credential.credential').update({
+            where: { id: credential.id },
+            data: { emailStatus: 'failed', emailSentAt: new Date(), emailError: safeMessage(e, 'Invio non riuscito').slice(0, 300) },
+          })
+        } catch {}
       }
 
       // Notify any registered webhook subscriptions. Best-effort: dispatch()
@@ -168,9 +241,11 @@ export default ({ strapi }) => ({
         metadata: { achievementId: achievement.id, recipientId: recipientEntity.id },
       })
       credentialsIssuedTotal.inc()
+      scheduleArchive(strapi, 'emissione', credential.credentialId) // FORK: archivio di processo
 
       // Fan out admin channel alerts (Slack/Teams/Discord) — best-effort, never throws
-      const frontendUrl = strapi.config.get('custom.frontendUrl', 'http://localhost:3000')
+      // FORK: 'custom.frontendUrl' non esiste nella configurazione: valeva sempre localhost (G-05)
+      const frontendUrl = strapi.config.get('frontend.url', 'http://localhost:3000')
       channelAlerts.sendCredentialIssued({
         credentialId: credential.credentialId,
         credentialUrl: `${frontendUrl}/credentials/${encodeURIComponent(credential.credentialId)}`,
@@ -183,7 +258,8 @@ export default ({ strapi }) => ({
         notification: {
           sent: emailSent,
           error: emailError
-        }
+        },
+        warnings, // FORK
       }
     } catch (error) {
       console.error('Error issuing credential:', error)
@@ -198,31 +274,62 @@ export default ({ strapi }) => ({
    * the profile data-portability service's import path.
    * @param {Object} recipient - `{ id }` or `{ email, name }`
    */
-  async findOrCreateRecipientProfile(recipient) {
+  async findOrCreateRecipientProfile(recipient, { trustedId = false, warnings }: { trustedId?: boolean, warnings?: string[] } = {}) {
     let recipientEntity = null
 
-    if (recipient.id && recipient.id !== 0) {
+    // FORK (F-09): l'email arriva dal client: solo stringa, mai un oggetto-filtro.
+    if (recipient.email !== undefined && recipient.email !== null && typeof recipient.email !== 'string') {
+      throw new Error('Email del destinatario non valida')
+    }
+
+    // FORK: nome, cognome e identificativo personale sul profilo (ultimi dati indicati)
+    const personalId: PersonalId | undefined = recipient.personalId || undefined
+    const details = {
+      ...(recipient.givenName ? { givenName: recipient.givenName } : {}),
+      ...(recipient.familyName ? { familyName: recipient.familyName } : {}),
+      ...(personalId ? { personalIdType: personalId.type, personalIdNumber: personalId.number, personalIdCountry: personalId.country || null } : {}),
+    }
+    const q = strapi.db.query('api::profile.profile')
+    const sameName = (a?: string, b?: string) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+
+    if (trustedId && recipient.id && recipient.id !== 0) {
       recipientEntity = await strapi.entityService.findOne(
         'api::profile.profile',
         recipient.id,
         { status: 'published' }
       )
-    } else if (recipient.email) {
-      const existingRecipients = await strapi.entityService.findMany(
-        'api::profile.profile',
-        {
-          filters: { email: recipient.email },
-          status: 'published',
+    } else {
+      // FORK: la persona si riconosce prima dall'identificativo personale, poi dall'email.
+      if (personalId) {
+        const byId = await q.findOne({
+          where: { personalIdType: personalId.type, personalIdNumber: personalId.number, profileType: { $ne: 'Issuer' } },
+        })
+        if (byId && (byId.personalIdCountry || null) === (personalId.country || null)) {
+          if (recipient.name && byId.name && !sameName(byId.name, recipient.name)) {
+            warnings?.push(`Lo stesso identificativo era registrato con il nome "${byId.name}": controllare che sia la stessa persona.`)
+          }
+          recipientEntity = await q.update({
+            where: { id: byId.id },
+            data: { ...details, name: recipient.name || byId.name, ...(recipient.email ? { email: recipient.email } : {}) },
+          })
         }
-      )
-
-      if (existingRecipients && existingRecipients.length > 0) {
-        recipientEntity = existingRecipients[0]
-      } else {
+      }
+      if (!recipientEntity && recipient.email) {
+        const byEmail = await q.findMany({ where: { email: recipient.email, profileType: { $ne: 'Issuer' } }, orderBy: { id: 'asc' } })
+        // Stessa email ma un altro identificativo: è un'altra persona (es. email di famiglia)
+        const match = byEmail.find((p) => !personalId || !p.personalIdNumber)
+        if (match) {
+          recipientEntity = Object.keys(details).length ? await q.update({ where: { id: match.id }, data: details }) : match
+        } else if (byEmail.length) {
+          warnings?.push('Questa email è già usata da un destinatario con un altro identificativo: creato un profilo separato.')
+        }
+      }
+      if (!recipientEntity) {
         recipientEntity = await strapi.entityService.create('api::profile.profile', {
           data: {
             name: recipient.name,
             email: recipient.email,
+            ...details,
             profileType: 'Recipient',
             publishedAt: new Date(),
           }
@@ -384,9 +491,7 @@ export default ({ strapi }) => ({
    * @returns {string} A UUID v4 string
    */
   generateUUID() {
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-      var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8)
-      return v.toString(16)
-    })
+    // FORK (F-12): l'id è l'unico segreto della pagina pubblica: generatore crittografico.
+    return randomUUID()
   },
 }) 

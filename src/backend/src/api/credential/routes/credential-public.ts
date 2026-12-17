@@ -29,7 +29,7 @@ export default {
       path: '/credentials',
       handler: 'credential.find',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
         policies: [],
         middlewares: [],
       },
@@ -41,7 +41,7 @@ export default {
       path: '/credentials/:id',
       handler: 'credential.findOne',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
         policies: [],
         middlewares: [],
       },
@@ -87,7 +87,7 @@ export default {
       path: '/credentials/:id/certificate',
       handler: 'credential.getCertificate',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
         policies: [],
         middlewares: [],
       },
@@ -99,7 +99,7 @@ export default {
       path: '/verify/:id',
       handler: 'credential.getDirectCertificate',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
         policies: [],
         middlewares: [],
       },

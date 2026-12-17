@@ -35,6 +35,14 @@ interface ProfileResponse {
   }
 }
 
+// FORK: il cookie non deve durare piu' del JWT (8 ore), secure fuori dallo sviluppo, sameSite strict.
+const TOKEN_COOKIE_OPTIONS = {
+  expires: 8 / 24,
+  path: '/',
+  sameSite: 'strict' as const,
+  secure: !import.meta.dev
+}
+
 // Flag to prevent multiple initializations
 let isInitialized = false
 
@@ -143,11 +151,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       // Set token in cookie for server-side auth checks
       if (import.meta.client) {
-        Cookies.set('token', response.jwt, {
-          expires: 7,
-          path: '/',
-          sameSite: 'strict'
-        })
+        Cookies.set('token', response.jwt, TOKEN_COOKIE_OPTIONS)
       }
 
       return true
@@ -199,7 +203,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       // Set token in cookie for server-side auth checks
       if (import.meta.client) {
-        Cookies.set('token', response.jwt, { expires: 7 })
+        Cookies.set('token', response.jwt, TOKEN_COOKIE_OPTIONS)
       }
 
       return true
@@ -239,11 +243,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       // Set token in cookie for server-side auth checks
       if (import.meta.client) {
-        Cookies.set('token', jwt, {
-          expires: 7,
-          path: '/',
-          sameSite: 'strict'
-        })
+        Cookies.set('token', jwt, TOKEN_COOKIE_OPTIONS)
       }
 
       return true

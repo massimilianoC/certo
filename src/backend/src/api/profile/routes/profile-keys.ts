@@ -9,7 +9,7 @@ export default {
       path: '/profiles/:id/keys',
       handler: 'profile.getPublicKeys',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
         middlewares: [],
       },
     },
@@ -18,7 +18,7 @@ export default {
       path: '/profiles/:id/.well-known/jwks.json',
       handler: 'profile.getJWKS',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
         middlewares: [],
       },
     },
@@ -27,7 +27,7 @@ export default {
       path: '/profiles/:id/issuer',
       handler: 'profile.getIssuer',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
         middlewares: [],
       },
     },

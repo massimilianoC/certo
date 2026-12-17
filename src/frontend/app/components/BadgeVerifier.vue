@@ -1,6 +1,11 @@
 <script setup>
 import { apiClient } from '~/api/api-client'
 
+// FORK (v7.1): la verifica di file e JSON è riservata agli operatori; il pubblico
+// verifica dall'identificativo (o dal QR) e i file su verifybadge.org.
+const authStore = useAuthStore()
+const authHeader = () => (authStore.token ? { Authorization: `Bearer ${authStore.token}` } : {})
+
 const props = defineProps({
   initialIdentifier: {
     type: String,
@@ -23,6 +28,14 @@ const jsonInput = ref('')
 const verifyMode = ref('id') // 'id' or 'json'
 const fileError = ref(null)
 const uploadedFileName = ref('')
+// FORK: file del kit (JWT, JSON, PNG, SVG, PDF, ZIP) verificato dal server
+const uploadedFile = ref(null)
+const config = useRuntimeConfig()
+const sourceInfo = ref('')
+// FORK (F-07): dominio verificato e se l'emittente è questo servizio (solo per i file)
+const issuerDomain = ref(null)
+const ownIssuer = ref(null)
+const SOURCE_LABEL = { jwt: 'JWT', json: 'JSON', png: 'PNG', svg: 'SVG', pdf: 'PDF', zip: 'ZIP' }
 
 // Auto-verify on mount if autoVerify is true and initialIdentifier is provided
 onMounted(() => {
@@ -46,6 +59,10 @@ function setVerifyMode(mode) {
   verificationChecks.value = null
   jsonInput.value = ''
   uploadedFileName.value = ''
+  uploadedFile.value = null
+  sourceInfo.value = ''
+  issuerDomain.value = null
+  ownIssuer.value = null
 }
 
 async function handleFileUpload(event) {
@@ -55,20 +72,14 @@ async function handleFileUpload(event) {
     return
   }
   uploadedFileName.value = file.name
-  if (file.type !== 'application/json') {
-    fileError.value = 'Please upload a valid JSON file.'
+  // FORK: qualunque file consegnato dal servizio; il riconoscimento del formato è nel server
+  if (file.size > 15 * 1024 * 1024) {
+    fileError.value = 'File troppo grande (max 15 MB).'
+    uploadedFile.value = null
     return
   }
-  try {
-    const text = await file.text()
-    jsonInput.value = text
-    // Try to parse for preview
-    JSON.parse(text)
-  }
-  catch {
-    fileError.value = 'Invalid JSON file.'
-    jsonInput.value = ''
-  }
+  uploadedFile.value = file
+  jsonInput.value = file.name
 }
 
 function handleVerify() {
@@ -82,7 +93,7 @@ function handleVerify() {
 
 async function verifyById() {
   if (!identifier.value.trim()) {
-    error.value = 'Please enter a credential identifier'
+    error.value = 'Inserisci l\'identificativo della credenziale'
     return
   }
 
@@ -106,7 +117,7 @@ async function verifyById() {
   }
   catch (err) {
     console.error('Error verifying badge:', err)
-    error.value = 'Failed to verify badge. Please check the identifier and try again.'
+    error.value = 'Verifica non riuscita: controlla l\'identificativo e riprova.'
     isVerified.value = false
   }
   finally {
@@ -116,7 +127,7 @@ async function verifyById() {
 
 async function verifyByJson() {
   if (!jsonInput.value.trim()) {
-    error.value = 'Please enter credential JSON'
+    error.value = 'Scegli un file da verificare'
     return
   }
 
@@ -128,17 +139,31 @@ async function verifyByJson() {
   verificationChecks.value = null
 
   try {
-    // Parse the JSON input
-    let credentialData
-    try {
-      credentialData = JSON.parse(jsonInput.value)
+    // FORK: il server estrae la credenziale (JWT, JSON, PNG, SVG, PDF, ZIP), verifica
+    // la firma con il did:web dell'emittente e lo stato di revoca.
+    let response
+    if (uploadedFile.value) {
+      const form = new FormData()
+      form.append('file', uploadedFile.value)
+      response = await fetch(`${config.public.apiUrl}/api/ob3/verify`, { method: 'POST', body: form, credentials: 'omit', headers: authHeader() })
     }
-    catch {
-      throw new Error('Invalid JSON format. Please check your input.')
+    else {
+      response = await fetch(`${config.public.apiUrl}/api/ob3/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader() },
+        body: JSON.stringify({ credential: jsonInput.value.trim() }),
+        credentials: 'omit',
+      })
     }
-
-    // Validate the credential
-    const result = await apiClient.validateExternalBadge(credentialData)
+    if (!response.ok) {
+      throw new Error(`Verifica non riuscita (HTTP ${response.status})`)
+    }
+    const result = await response.json()
+    sourceInfo.value = result.source
+      ? `Formato letto: ${SOURCE_LABEL[result.source] || result.source}${result.via ? ` (file interno: ${result.via})` : ''}`
+      : ''
+    issuerDomain.value = typeof result.issuerDomain === 'string' ? result.issuerDomain : null
+    ownIssuer.value = typeof result.ownIssuer === 'boolean' ? result.ownIssuer : null
     isVerified.value = result.verified
     badge.value = result.credential || null
     rawCredential.value = result.rawCredential || null
@@ -150,7 +175,7 @@ async function verifyByJson() {
   }
   catch (err) {
     console.error('Error validating badge:', err)
-    error.value = err instanceof Error ? err.message : 'Failed to validate badge.'
+    error.value = err instanceof Error ? err.message : 'Verifica non riuscita.'
     isVerified.value = false
   }
   finally {
@@ -176,7 +201,7 @@ function handleShare() {
     else {
       // Fallback - copy to clipboard
       navigator.clipboard.writeText(window.location.href)
-      alert('Link copied to clipboard')
+      // FORK: niente alert (blocca la pagina)
     }
   }
   catch (err) {
@@ -204,23 +229,29 @@ function handleShare() {
         class="px-4 py-2 rounded-full text-sm font-medium transition-colors" :class="[verifyMode === 'id' ? 'bg-[#5AB69F] text-black' : 'bg-gray-100 text-text-secondary hover:text-text-primary']"
         @click="setVerifyMode('id')"
       >
-        By Certificate ID
+        Da identificativo
       </button>
       <button
+        v-if="authStore.isAuthenticated"
         type="button"
         class="px-4 py-2 rounded-full text-sm font-medium transition-colors" :class="[verifyMode === 'json' ? 'bg-[#5AB69F] text-black' : 'bg-gray-100 text-text-secondary hover:text-text-primary']"
         @click="setVerifyMode('json')"
       >
-        By JSON File
+        Da file (JWT, PNG, PDF, ZIP…)
       </button>
     </div>
+
+    <p v-if="!authStore.isAuthenticated" class="text-sm text-text-secondary text-center mb-6">
+      Per verificare un file (credential.jwt o badge.png) usa il validatore ufficiale
+      <a class="underline" href="https://verifybadge.org" rel="noopener noreferrer" target="_blank">verifybadge.org</a>.
+    </p>
 
     <!-- Verification Form -->
     <form class="space-y-6" @submit.prevent="handleVerify">
       <!-- Certificate ID Input -->
       <div v-if="verifyMode === 'id'">
         <label for="certificateId" class="block text-sm font-medium text-text-primary">
-          Certificate ID or Hash
+          Identificativo della credenziale
         </label>
         <div class="mt-1">
           <input
@@ -229,7 +260,7 @@ function handleShare() {
             type="text"
             required
             class="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00E5C5] focus:border-transparent"
-            placeholder="Enter certificate ID or hash"
+            placeholder="urn:uuid:…"
           >
         </div>
       </div>
@@ -237,39 +268,39 @@ function handleShare() {
       <!-- File Upload & Preview -->
       <div v-if="verifyMode === 'json'">
         <label for="file-upload" class="block text-sm font-medium text-text-primary mb-2">
-          Certificate JSON File
+          File della credenziale
         </label>
         <div class="flex flex-col items-center justify-center px-6 py-4 border-2 border-dashed border-gray-300 rounded-lg hover:border-[#00E5C5] transition-colors">
           <div class="w-12 h-12 bg-[#00E5C5]/10 rounded-full flex items-center justify-center mb-4">
             <div class="w-6 h-6 i-heroicons-cloud-arrow-up text-[#5AB69F]" />
           </div>
           <label class="relative cursor-pointer rounded-md font-medium text-[#5AB69F] hover:text-[#5AB69F]/80 focus-within:outline-none">
-            <span>Upload a file</span>
+            <span>Scegli un file</span>
             <input
               id="file-upload"
               name="file-upload"
               type="file"
               class="sr-only"
-              accept=".json"
+              accept=".jwt,.json,.png,.svg,.pdf,.zip,.txt"
               @change="handleFileUpload"
             >
           </label>
           <p class="pl-1">
-            or drag and drop
+            oppure trascinalo qui
           </p>
           <p class="text-xs text-text-secondary mt-2">
-            Supports JSON files containing Open Badges or Verifiable Credentials
+            Accetta tutti i file del kit: credential.jwt, credential.json, badge.png, SVG, attestato.pdf e lo ZIP. Funziona anche con badge Open Badges 3.0 di altri emittenti (VC-JWT con did:web).
           </p>
           <div v-if="uploadedFileName" class="mt-2 text-xs text-text-secondary">
-            Selected: {{ uploadedFileName }}
+            Selezionato: {{ uploadedFileName }}
           </div>
           <div v-if="fileError" class="mt-2 text-xs text-red-600">
             {{ fileError }}
           </div>
         </div>
         <!-- Preview -->
-        <div v-if="jsonInput && !fileError" class="mt-4 bg-gray-50 rounded-lg p-4 text-xs font-mono overflow-x-auto">
-          <pre>{{ JSON.stringify(JSON.parse(jsonInput), null, 2) }}</pre>
+        <div v-if="(uploadedFileName || jsonInput) && !fileError" class="mt-4 bg-gray-50 rounded-lg p-4 text-xs font-mono overflow-x-auto">
+          <pre>{{ uploadedFileName || jsonInput }}</pre>
         </div>
       </div>
 
@@ -280,7 +311,7 @@ function handleShare() {
           :disabled="loading || (verifyMode === 'id' ? !identifier : !jsonInput || fileError)"
           class="w-full flex justify-center py-2 px-4 border border-transparent rounded-full shadow-sm text-black bg-[#5AB69F] hover:bg-[#5AB69F]/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00E5C5] disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <span v-if="!loading">Verify Certificate</span>
+          <span v-if="!loading">Verifica</span>
           <div v-else class="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
         </button>
       </div>
@@ -333,7 +364,7 @@ function handleShare() {
                   'text-red-800': !isVerified,
                 }"
               >
-                {{ isVerified ? 'Certificate Verified' : 'Verification Failed' }}
+                {{ verificationTitle(isVerified, ownIssuer) }}
               </h3>
               <p
                 class="text-sm"
@@ -342,24 +373,45 @@ function handleShare() {
                   'text-red-600': !isVerified,
                 }"
               >
-                {{ verificationChecks && verificationChecks.length > 0 ? verificationChecks[0].message : error }}
+                {{ verificationSummary(isVerified, verificationChecks, error) }}
               </p>
+              <!-- FORK (F-07): per gli emittenti esterni il nome dichiarato non prova nulla -->
+              <p v-if="isVerified && ownIssuer === false" class="mt-2 text-sm text-amber-800 bg-amber-50 rounded px-2 py-1">
+                {{ EXTERNAL_ISSUER_WARNING }}
+              </p>
+              <!-- FORK: tutti i controlli, con esito e motivo -->
+              <p v-if="sourceInfo" class="mt-1 text-xs text-text-secondary">
+                {{ sourceInfo }}
+              </p>
+              <ul v-if="verificationChecks && verificationChecks.length" class="mt-3 space-y-1 text-sm">
+                <li v-for="(check, i) in verificationChecks" :key="i" class="flex gap-2">
+                  <span
+                    class="shrink-0 px-2 rounded text-xs leading-5"
+                    :class="check.result === 'success' ? 'bg-green-100 text-green-800' : check.result === 'warning' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'"
+                  >{{ resultLabel(check) }}</span>
+                  <span><strong>{{ checkLabel(check) }}</strong>: {{ checkText(check) }}</span>
+                </li>
+              </ul>
             </div>
           </div>
 
           <!-- Certificate Details -->
           <div v-if="isVerified" class="mt-6 space-y-4">
             <div class="flex items-center justify-between text-sm">
-              <span class="text-text-secondary">Issuer</span>
-              <span class="font-medium text-text-primary">{{ badge?.issuer?.name || 'Unknown Issuer' }}</span>
+              <span class="text-text-secondary">Emittente</span>
+              <span class="font-medium text-text-primary">{{ badge?.issuer?.name || 'non indicato' }}</span>
+            </div>
+            <div v-if="issuerDomain" class="flex items-center justify-between text-sm">
+              <span class="text-text-secondary">Identità verificata</span>
+              <span class="font-medium text-text-primary">{{ issuerDomain }}</span>
             </div>
             <div class="flex items-center justify-between text-sm">
-              <span class="text-text-secondary">Issue Date</span>
-              <span class="font-medium text-text-primary">{{ badge?.issuanceDate ? new Date(badge.issuanceDate).toLocaleDateString() : 'Unknown' }}</span>
+              <span class="text-text-secondary">Data di emissione</span>
+              <span class="font-medium text-text-primary">{{ (badge?.issuanceDate || badge?.validFrom) ? new Date(badge.issuanceDate || badge.validFrom).toLocaleDateString('it-IT') : 'non indicata' }}</span>
             </div>
-            <div v-if="badge?.expirationDate" class="flex items-center justify-between text-sm">
-              <span class="text-text-secondary">Expiry Date</span>
-              <span class="font-medium text-text-primary">{{ new Date(badge.expirationDate).toLocaleDateString() }}</span>
+            <div v-if="badge?.expirationDate || badge?.validUntil" class="flex items-center justify-between text-sm">
+              <span class="text-text-secondary">Scadenza</span>
+              <span class="font-medium text-text-primary">{{ new Date(badge.expirationDate || badge.validUntil).toLocaleDateString('it-IT') }}</span>
             </div>
             <div class="flex items-center justify-between text-sm">
               <span class="text-text-secondary">ID</span>

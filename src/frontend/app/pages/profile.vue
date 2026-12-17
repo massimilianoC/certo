@@ -2,24 +2,9 @@
 import Cookies from 'js-cookie'
 import { apiClient } from '~/api/api-client'
 import { useAuthStore } from '~/stores/auth'
+const websiteUrl = useWebsiteUrl() // FORK: indirizzo del portale a runtime
 
 const { t } = useI18n()
-interface UserProfile {
-  id: string
-  name: string
-  email: string
-  avatar?: string
-  role: string
-  organization?: string
-  bio?: string
-  website?: string
-  social?: {
-    twitter?: string
-    linkedin?: string
-    github?: string
-  }
-}
-
 interface Stats {
   credentialsIssued: number
   credentialsRevoked: number
@@ -32,30 +17,30 @@ interface Stats {
   memberSince: string
 }
 
-const loading = ref(false)
 const pageDescription = ref('Everything regarding your profile from your Certo account')
 
-const form = ref({
-  name: '',
-  email: '',
-  organization: '',
-  bio: '',
-})
-
-const profile = ref<UserProfile>({
-  id: '1',
-  name: 'John Doe',
-  email: 'john@example.com',
-  role: 'Issuer',
-  organization: 'Tech Academy',
-  bio: 'Passionate about education and technology',
-  website: 'https://johndoe.com',
-  social: {
-    twitter: '@johndoe',
-    linkedin: 'johndoe',
-    github: 'johndoe'
-  }
-})
+// FORK: the profile is shown read-only. The backend has PUT /api/profiles/:id,
+// but name/url are re-serialized into every credential already issued
+// (alongside their stored signature) and the email links the user to the
+// profile (/api/profiles/me): changes go through the admin panel.
+interface IssuerProfile {
+  name?: string
+  email?: string
+  url?: string
+  telephone?: string
+  description?: string
+  profileType?: string
+}
+const issuerProfile = ref<IssuerProfile | null>(null)
+const profileLoading = ref(true)
+const profileFields = computed(() => [
+  { label: 'Nome', value: issuerProfile.value?.name },
+  { label: 'Email', value: issuerProfile.value?.email },
+  { label: 'Sito web', value: issuerProfile.value?.url },
+  { label: 'Telefono', value: issuerProfile.value?.telephone },
+  { label: 'Descrizione', value: issuerProfile.value?.description },
+  { label: 'Tipo di profilo', value: issuerProfile.value?.profileType },
+])
 
 const stats = ref<Stats>({
   credentialsIssued: 0,
@@ -82,6 +67,18 @@ const passwordSuccess = ref(false)
 const exportLoading = ref(false)
 const exportError = ref<string | null>(null)
 
+onMounted(async () => {
+  try {
+    issuerProfile.value = (await apiClient.getCurrentUserProfile())?.data ?? null
+  }
+  catch (err) {
+    console.error('Failed to load profile', err)
+  }
+  finally {
+    profileLoading.value = false
+  }
+})
+
 // Fetch real stats from the backend
 onMounted(async () => {
   statsLoading.value = true
@@ -98,40 +95,6 @@ onMounted(async () => {
     statsLoading.value = false
   }
 })
-
-// Initialize form with profile data
-form.value = {
-  name: profile.value.name,
-  email: profile.value.email,
-  organization: profile.value.organization || '',
-  bio: profile.value.bio || '',
-}
-
-async function handleSubmit() {
-  loading.value = true
-  try {
-    // TODO: Implement API call to update profile
-    await new Promise(resolve => setTimeout(resolve, 1000))
-
-    // Update profile with form data
-    profile.value = {
-      ...profile.value,
-      name: form.value.name,
-      email: form.value.email,
-      organization: form.value.organization,
-      bio: form.value.bio,
-    }
-
-    // TODO: Show success message
-  }
-  catch (error) {
-    console.error('Failed to update profile:', error)
-    // TODO: Show error message
-  }
-  finally {
-    loading.value = false
-  }
-}
 
 function handleChangePassword() {
   showPasswordForm.value = !showPasswordForm.value
@@ -198,10 +161,6 @@ async function handleExportData() {
   }
 }
 
-function handleDeleteAccount() {
-  // TODO: Implement account deletion
-}
-
 function formatDate(date: string) {
   return new Date(date).toLocaleDateString('en-US', {
     year: 'numeric',
@@ -213,13 +172,13 @@ function formatDate(date: string) {
 useSeoMeta({
   description: pageDescription.value,
   ogDescription: pageDescription.value,
-  ogUrl: `${WEBSITE_URL}/profile`
+  ogUrl: `${websiteUrl}/profile`
 })
 
 useHead({
   title: t('profile.title'),
   link: [
-    { rel: 'canonical', href: `${WEBSITE_URL}/profile` }
+    { rel: 'canonical', href: `${websiteUrl}/profile` }
   ]
 })
 </script>
@@ -242,74 +201,26 @@ useHead({
         <!-- Profile Info -->
         <div class="lg:col-span-2">
           <div class="bg-white/80 backdrop-blur-lg rounded-2xl p-8 shadow-lg">
-            <form class="space-y-6" @submit.prevent="handleSubmit">
-              <!-- Personal Information -->
-              <div class="space-y-4">
-                <div>
-                  <label for="name" class="block text-sm font-medium text-text-primary mb-2">
-                    Full Name
-                  </label>
-                  <input
-                    id="name"
-                    v-model="form.name"
-                    type="text"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00E5C5] focus:border-transparent"
-                    placeholder="Enter your full name"
-                  >
-                </div>
-
-                <div>
-                  <label for="email" class="block text-sm font-medium text-text-primary mb-2">
-                    Email Address
-                  </label>
-                  <input
-                    id="email"
-                    v-model="form.email"
-                    type="email"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00E5C5] focus:border-transparent"
-                    placeholder="Enter your email"
-                  >
-                </div>
-
-                <div>
-                  <label for="organization" class="block text-sm font-medium text-text-primary mb-2">
-                    Organization
-                  </label>
-                  <input
-                    id="organization"
-                    v-model="form.organization"
-                    type="text"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00E5C5] focus:border-transparent"
-                    placeholder="Enter your organization"
-                  >
-                </div>
-
-                <div>
-                  <label for="bio" class="block text-sm font-medium text-text-primary mb-2">
-                    Bio
-                  </label>
-                  <textarea
-                    id="bio"
-                    v-model="form.bio"
-                    rows="4"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00E5C5] focus:border-transparent"
-                    placeholder="Tell us about yourself"
-                  />
-                </div>
+            <div v-if="profileLoading" class="text-text-secondary">
+              Caricamento…
+            </div>
+            <p v-else-if="!issuerProfile" class="text-text-secondary">
+              Nessun profilo associato a questo account.
+            </p>
+            <dl v-else class="space-y-4">
+              <div v-for="field in profileFields" :key="field.label">
+                <dt class="text-sm font-medium text-text-secondary">
+                  {{ field.label }}
+                </dt>
+                <dd class="mt-1 text-text-primary whitespace-pre-line">
+                  {{ field.value || '—' }}
+                </dd>
               </div>
-
-              <!-- Submit Button -->
-              <div>
-                <button
-                  type="submit"
-                  :disabled="loading"
-                  class="w-full flex justify-center py-2 px-4 border border-transparent rounded-full shadow-sm text-white bg-[#00E5C5] hover:bg-[#00E5C5]/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00E5C5] disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <span v-if="!loading">Save Changes</span>
-                  <div v-else class="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                </button>
-              </div>
-            </form>
+            </dl>
+            <p class="mt-6 text-sm text-text-secondary">
+              Profilo in sola lettura: modifica dal pannello amministrativo. Nome e sito dell'emittente compaiono
+              nelle credenziali già emesse e l'email collega l'account al profilo.
+            </p>
           </div>
         </div>
 
@@ -444,15 +355,6 @@ useHead({
               >
                 <span>{{ exportLoading ? 'Exporting…' : 'Export Data' }}</span>
                 <div class="w-5 h-5 i-heroicons-arrow-down-tray" />
-              </button>
-
-              <!-- Delete Account -->
-              <button
-                class="w-full flex items-center justify-between px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                @click="handleDeleteAccount"
-              >
-                <span>Delete Account</span>
-                <div class="w-5 h-5 i-heroicons-trash" />
               </button>
             </div>
           </div>

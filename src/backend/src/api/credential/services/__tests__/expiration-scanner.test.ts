@@ -101,6 +101,29 @@ describe('ExpirationScanner Service', () => {
       expect(global.strapi.plugins.email.services.email.send).not.toHaveBeenCalled()
     })
 
+    // FORK (G-05): il link dell'email usa frontend.url (FRONTEND_URL), non un ripiego su localhost
+    it('links the expiration email to the configured portal', async () => {
+      ;(global.strapi.config.get as jest.Mock).mockImplementation((key: string, def: any) =>
+        key === 'frontend.url' ? 'https://portale.example' : def)
+      ;(global.strapi.entityService.findMany as jest.Mock).mockResolvedValue([])
+      ;(global.strapi.entityService.create as jest.Mock).mockResolvedValue({ id: 10 })
+      const send = global.strapi.plugins.email.services.email.send as jest.Mock
+      send.mockResolvedValue(undefined)
+
+      const sent = await service.notifyIfNeeded({
+        id: 1,
+        credentialId: 'urn:uuid:abc',
+        expirationDate: new Date(Date.now() + 5 * 86400000),
+        recipient: { email: 'test@example.com' },
+        achievement: { achievementType: 'Test Badge' },
+      }, 7)
+
+      expect(sent).toBe(true)
+      const body = JSON.stringify(send.mock.calls[0][0])
+      expect(body).toContain('https://portale.example/credentials/')
+      expect(body).not.toContain('localhost')
+    })
+
     it('should send email and record audit entry when not yet notified', async () => {
       const credential = {
         id: 1,

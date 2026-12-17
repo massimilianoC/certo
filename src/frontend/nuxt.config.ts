@@ -3,9 +3,8 @@ import { defineNuxtConfig } from 'nuxt/config'
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-06-12',
-  devtools: { enabled: true },
+  devtools: { enabled: false },
   modules: [
-    '@nuxt/test-utils/module',
     '@nuxtjs/color-mode',
     '@pinia/nuxt',
     '@una-ui/nuxt',
@@ -13,45 +12,20 @@ export default defineNuxtConfig({
     'nuxt-svgo',
     '@nuxt/image',
     '@nuxt/icon',
-    ['nuxt-gtag', {
-      id: process.env.NUXT_PUBLIC_GA4_ID || '', // No ID = no analytics sent
-      config: {
-        anonymize_ip: true,
-        send_page_view: true
-      },
-      debug: false
-    }],
-    ['@nuxtjs/sitemap', {
-      hostname: 'https://certo.schroedinger-hat.org',
-      gzip: true,
-      trailingSlash: false,
-      // Only include public routes. Authenticated dashboards and admin flows
-      // should not be presented as indexable content.
-      staticRoutes: [
-        '/',
-        '/about',
-        '/get-started',
-        '/verify',
-        '/privacy-policy',
-        '/terms-and-conditions',
-      ],
-      // Dynamic credential pages fetched from the public verify endpoint
-      // Each public credential URL is independently indexable
-      routes: async () => {
-        try {
-          const apiUrl = process.env['NUXT_PUBLIC_API_URL'] || 'http://localhost:1337'
-          const res = await fetch(`${apiUrl}/api/credentials?fields[0]=credentialId&pagination[pageSize]=1000`)
-          if (!res.ok) return []
-          const data = await res.json() as { data?: Array<{ credentialId?: string }> }
-          return (data.data ?? [])
-            .filter((c) => c.credentialId)
-            .map((c) => `/credentials/${encodeURIComponent(c.credentialId!)}`)
-        } catch {
-          return []
-        }
-      },
-    }],
+
   ],
+  // FORK: header di sicurezza. La Content-Security-Policy NON e' qui: la
+  // imposta il proxy davanti al frontend (nginx), dove si conoscono le origini.
+  routeRules: {
+    '/**': {
+      headers: {
+        'X-Frame-Options': 'DENY',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+      }
+    }
+  },
   svgo: {
     autoImportPath: './assets/svg/'
   },
@@ -86,6 +60,8 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
+      // FORK: niente indicizzazione per ora (anche robots.txt)
+      meta: [{ name: 'robots', content: 'noindex, nofollow' }],
       link: [
         { rel: 'icon', type: 'image/png', href: '/favicon.ico' },
         { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
@@ -93,56 +69,30 @@ export default defineNuxtConfig({
         { rel: 'icon', type: 'image/png', sizes: '16x16', href: '/favicon-16x16.png' },
         { rel: 'manifest', href: '/site.webmanifest' },
 
-        { rel: 'sitemap', type: 'application/xml', href: '/sitemap.xml' },
-        { rel: 'describedby', type: 'text/plain', href: '/llms.txt' },
-
-        { rel: 'canonical', href: 'https://certo.schroedinger-hat.org' },
-        {
-          rel: 'stylesheet',
-          href: 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap'
-        },
-      ],
-      script: [
-        {
-          type: 'application/ld+json',
-          children: JSON.stringify({
-            '@context': 'https://schema.org',
-            '@type': 'SoftwareApplication',
-            'name': 'Certo',
-            'description': 'Open-source platform for issuing, managing, and verifying digital credentials based on Open Badges 3.0 and W3C Verifiable Credentials.',
-            'url': 'https://certo.schroedinger-hat.org',
-            'applicationCategory': 'BusinessApplication',
-            'operatingSystem': 'Linux, macOS, Windows',
-            'isAccessibleForFree': true,
-            'license': 'https://www.gnu.org/licenses/agpl-3.0.html',
-            'codeRepository': 'https://github.com/Schroedinger-Hat/certo',
-            'author': {
-              '@type': 'Organization',
-              'name': 'Schroedinger Hat',
-              'url': 'https://github.com/Schroedinger-Hat',
-            },
-            'featureList': [
-              'Digital credential issuance',
-              'Open Badges 3.0 verification',
-              'W3C Verifiable Credentials',
-              'Credential revocation',
-              'Self-hosted Docker and Kubernetes deployment',
-            ],
-          }),
-        },
       ],
       htmlAttrs: {
         // lang is updated dynamically per-request in app.vue via useHead()
-        lang: 'en'
+        lang: 'it'
       }
     }
   },
   runtimeConfig: {
+    // FORK: URL del backend usato solo lato server (SSR), es. http://127.0.0.1:1337
+    apiUrlServer: process.env.NUXT_API_URL_SERVER || '',
     public: {
-      apiUrl: process.env.NUXT_PUBLIC_API_URL,
-      brandName: process.env.NUXT_PUBLIC_BRAND_NAME || 'Certo',
-      brandLogoUrl: process.env.NUXT_PUBLIC_BRAND_LOGO_URL || '/certo-logo-text.png',
+      // FORK: identità dell'installazione, sovrascrivibile a runtime con NUXT_PUBLIC_*
+      apiUrl: process.env.NUXT_PUBLIC_API_URL || 'http://localhost:1337',
+      // FORK: indirizzo pubblico del portale (QR, link, canonical); vuoto = origine della richiesta
+      websiteUrl: process.env.NUXT_PUBLIC_WEBSITE_URL || '',
+      brandName: process.env.NUXT_PUBLIC_BRAND_NAME || 'Open Badge',
+      brandLogoUrl: process.env.NUXT_PUBLIC_BRAND_LOGO_URL || '/certo-logo.png',
       brandPrimaryColor: process.env.NUXT_PUBLIC_BRAND_PRIMARY_COLOR || '#5AB69F',
+      orgName: process.env.NUXT_PUBLIC_ORG_NAME || '',
+      orgUrl: process.env.NUXT_PUBLIC_ORG_URL || '',
+      supportEmail: process.env.NUXT_PUBLIC_SUPPORT_EMAIL || '',
+      sourceUrl: process.env.NUXT_PUBLIC_SOURCE_URL || '/sorgente/sorgente.tar.gz',
+      // FORK: informativa privacy: '/privacy' (testo in public/brand/informativa-privacy.html) o un URL esterno
+      privacyUrl: process.env.NUXT_PUBLIC_PRIVACY_URL || '',
     }
   },
   imports: {
@@ -151,10 +101,22 @@ export default defineNuxtConfig({
   css: [
     '~/assets/css/main.css',
   ],
+  hooks: {
+    // FORK: upstream demo/promotional pages are not part of the service.
+    // Removing their routes makes them 404 without touching the page files.
+    'pages:extend': function (pages) {
+      const demoRoutes = /^\/(?:docs(?:\/.*)?|get-started|register|linkedin)$/
+      for (let i = pages.length - 1; i >= 0; i--) {
+        if (demoRoutes.test(pages[i]!.path)) {
+          pages.splice(i, 1)
+        }
+      }
+    },
+  },
   plugins: [
     '~/plugins/api.ts',
     '~/plugins/auth.ts',
     // The auth-init plugin is client-only and will be auto-imported
-    '~/plugins/i18n.client.ts',
+    // FORK: i18n.client.ts (browser language detection) removed, Italian is the default.
   ],
 })

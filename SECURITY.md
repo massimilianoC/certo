@@ -1,5 +1,19 @@
 # Security Policy
 
+> **FORK.** Questo repository è un fork di Certo. Le vulnerabilità del codice
+> del fork (firma Open Badges 3.0, kit, policy di accesso, tutto ciò che è
+> marcato `FORK:`) vanno segnalate **in privato** con il pulsante
+> **"Report a vulnerability"** nella scheda *Security* di questo repository,
+> non con una issue pubblica. Il fork è mantenuto su base volontaria: non ci
+> sono tempi di risposta garantiti. Le vulnerabilità del Certo originale vanno
+> segnalate agli autori originali, come descritto sotto. La policy di sicurezza
+> del fork è in [docs/sicurezza-privacy.md](docs/sicurezza-privacy.md).
+
+---
+
+*Upstream policy:*
+
+
 ## Reporting a Vulnerability
 
 We take the security of Certo seriously. If you believe you've found a

@@ -1,0 +1,9 @@
+[Unit]
+Description=Backup giornaliero di CERTo (database, upload, archivio, chiavi, configurazione)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/certo-backup.sh
+Nice=10
+IOSchedulingClass=idle

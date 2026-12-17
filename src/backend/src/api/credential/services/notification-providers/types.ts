@@ -12,6 +12,8 @@ export interface NotificationPayload {
   credential: { credentialId: string; id: number | string }
   frontendUrl: string
   user: { username: string; email: string } | null
+  /** FORK: allegati (attestato PDF e kit ZIP) */
+  attachments?: Array<{ filename: string; content: Buffer; contentType: string }>
 }
 
 export interface ExpirationWarningPayload {

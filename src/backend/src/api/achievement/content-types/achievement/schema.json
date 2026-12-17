@@ -8,7 +8,7 @@
     "description": "Open Badges 3.0 Achievement (Badge Class) definition"
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
@@ -24,10 +24,21 @@
       "type": "string",
       "default": "Achievement"
     },
+    "defaultValidityMonths": {
+      "type": "integer",
+      "min": 1,
+      "max": 600
+    },
+    "printPersonalId": {
+      "type": "boolean",
+      "default": false
+    },
     "image": {
       "type": "media",
       "multiple": false,
-      "allowedTypes": ["images"]
+      "allowedTypes": [
+        "images"
+      ]
     },
     "criteria": {
       "type": "component",
@@ -66,4 +77,4 @@
       "mappedBy": "achievement"
     }
   }
-} 
+}

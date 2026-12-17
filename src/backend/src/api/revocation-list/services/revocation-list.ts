@@ -124,6 +124,14 @@ export const revocationListExtension = ({ strapi }: { strapi: any }) => ({
    * Reserve the next available index in a status list for a new credential.
    */
   async assignNextIndex(statusListId: number | string) {
+    // FORK (F-11): leggi-e-scrivi senza blocco: emissioni concorrenti ricevevano lo
+    // stesso indice. Un solo processo backend: basta una coda nel processo.
+    const run = indexQueue.then(() => this.assignNextIndexNow(statusListId))
+    indexQueue = run.catch(() => undefined)
+    return run
+  },
+
+  async assignNextIndexNow(statusListId: number | string) {
     const statusList = await strapi.entityService.findOne('api::revocation-list.revocation-list', statusListId)
     if (!statusList) {
       throw new ApplicationError('Status list not found')
@@ -172,5 +180,8 @@ export const revocationListExtension = ({ strapi }: { strapi: any }) => ({
     }
   }
 })
+
+// FORK (F-11): coda delle assegnazioni di indice nella lista di stato
+let indexQueue: Promise<unknown> = Promise.resolve()
 
 export default factories.createCoreService('api::revocation-list.revocation-list', revocationListExtension)

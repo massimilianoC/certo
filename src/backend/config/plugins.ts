@@ -1,6 +1,7 @@
 export default ({ env }) => ({
+  // FORK: specifica API pubblica solo se richiesta (API_DOCS_ENABLED=true), mai di default
   documentation: {
-    enabled: true,
+    enabled: env.bool('API_DOCS_ENABLED', false),
     config: {
       info: {
         title: 'Certo API',
@@ -13,7 +14,8 @@ export default ({ env }) => ({
     config: {
       jwtSecret: env('JWT_SECRET'),
       jwt: {
-        expiresIn: '7d',
+        // FORK: sessione operatore breve (era 7d); JWT_EXPIRES_IN per cambiarla
+        expiresIn: env('JWT_EXPIRES_IN', '8h'),
       },
       ratelimit: {
         interval: 60000,
@@ -25,22 +27,11 @@ export default ({ env }) => ({
       },
       advanced: {
         unique_email: true,
-        allow_register: true,
+        allow_register: false,
         email_confirmation: false,
-        email_reset_password: {
-          from: {
-            name: 'Certo Support',
-            email: env('SMTP_FROM', 'gw7t4cqccle4qv53@ethereal.email'),
-          },
-          subject: 'Reset your password for Certo',
-          message: `<p>Hello,</p>
-<p>We received a request to reset your password for your Certo account.</p>
-<p>Please click the link below to set a new password:</p>
-<p><%= URL %>?code=<%= TOKEN %></p>
-<p>If you did not request this, please ignore this email.</p>
-<p>Thanks,</p>
-<p>The Certo Team</p>`,
-        },
+        // FORK: registrazione, conferma email e reset password li legge lo store del
+        // plugin, non questo file: li imposta src/bootstrap/users-permissions-settings.ts.
+        email_reset_password: null,
         email_confirmation_redirection: null,
         default_role: 'authenticated',
       },
@@ -93,12 +84,14 @@ export default ({ env }) => ({
       provider: 'nodemailer',
       providerOptions: {
         // Falls back to Ethereal (a disposable test inbox) for dev when SMTP_* isn't set.
-        host: env('SMTP_HOST', 'smtp.ethereal.email'),
-        port: env.int('SMTP_PORT', 587),
-        auth: {
-          user: env('SMTP_USERNAME', 'gw7t4cqccle4qv53@ethereal.email'),
-          pass: env('SMTP_PASSWORD', 'VxnCkssx2Yw2kTfQfz'),
-        },
+        host: env('SMTP_HOST', '127.0.0.1'),
+        port: env.int('SMTP_PORT', 9),
+        // FORK: un relay SMTP che autorizza per IP non vuole credenziali. Con SMTP_USERNAME vuoto
+        // non si passa "auth": altrimenti nodemailer tenta AUTH PLAIN senza
+        // credenziali e ogni invio fallisce ("Missing credentials for PLAIN").
+        ...(env('SMTP_USERNAME', '')
+          ? { auth: { user: env('SMTP_USERNAME'), pass: env('SMTP_PASSWORD', '') } }
+          : {}),
         // Defaults suit both Ethereal (opportunistic STARTTLS on 587) and
         // Mailhog (plain SMTP, no TLS support) without extra config.
         secure: env.bool('SMTP_SECURE', false), // true for 465, false for other ports
@@ -106,8 +99,8 @@ export default ({ env }) => ({
         ignoreTLS: false, // Don't ignore TLS
       },
       settings: {
-        defaultFrom: env('SMTP_FROM', 'gw7t4cqccle4qv53@ethereal.email'),
-        defaultReplyTo: env('SMTP_REPLY_TO', 'gw7t4cqccle4qv53@ethereal.email'),
+        defaultFrom: env('SMTP_FROM', 'noreply@localhost'),
+        defaultReplyTo: env('SMTP_REPLY_TO', env('SMTP_FROM', 'noreply@localhost')),
       },
     },
   },

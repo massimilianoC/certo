@@ -3,12 +3,26 @@
  */
 
 import { resolveDidWeb } from '../../../utils/did-web';
+import { decodeOb3Jwt } from '../../../openbadges/ob3/runtime'; // FORK: credenziali firmate OB3
+import { safeFetchJson } from '../../../utils/safe-fetch'; // FORK
+
+const EMBEDDED_PROOF_DISABLED = true; // FORK (F-02)
 
 export default ({ strapi }) => ({
   /**
    * Validate an external Open Badge 3.0 credential
    */
   async validateExternalCredential(credential) {
+    // FORK (F-02): la chiave veniva presa da proof.verificationMethod, non legata
+    // all'emittente, e il contenuto del JWS non era confrontato con la credenziale:
+    // un JSON falso risultava verificato. Le credenziali di terzi si verificano solo
+    // come VC-JWT (openbadges/ob3/external.ts).
+    if (EMBEDDED_PROOF_DISABLED) {
+      return {
+        verified: false,
+        checks: [{ check: 'format', result: 'error', message: 'Credenziale JSON con firma incorporata: formato non verificabile. Usa credential.jwt o badge.png' }],
+      };
+    }
     try {
       // Check if the credential has a valid format
       const validFormat = this.validateCredentialFormat(credential);
@@ -192,14 +206,11 @@ export default ({ strapi }) => ({
       if (String(verificationMethod).startsWith('https://') ||
           String(verificationMethod).startsWith('http://')) {
         try {
-          const response = await fetch(verificationMethod, {
-            headers: { Accept: 'application/json, application/ld+json' },
-            signal: AbortSignal.timeout(10000),
+          // FORK: endpoint pubblico (validate): stesso fetch protetto da SSRF del did:web
+          // (solo https:443, niente reti interne né redirect, tetto di byte, errori generici)
+          const keyDocument = await safeFetchJson(String(verificationMethod), {
+            errorMessage: 'Documento della chiave non raggiungibile',
           });
-          if (!response.ok) {
-            return { valid: false, message: `Failed to fetch verification method (HTTP ${response.status})` };
-          }
-          const keyDocument = await response.json();
           const candidates = await this.extractPublicKeysFromDocument(keyDocument);
           if (candidates.length === 0) {
             return { valid: false, message: 'No public keys found in verification method document' };
@@ -215,7 +226,8 @@ export default ({ strapi }) => ({
           }
           return { valid: false, message: 'Signature could not be verified with any key from the issuer' };
         } catch (fetchError) {
-          return { valid: false, message: `Error fetching verification method: ${fetchError.message}` };
+          // FORK: messaggio generico (SafeFetchError lo è già; gli altri errori non escono)
+          return { valid: false, message: fetchError?.name === 'SafeFetchError' ? fetchError.message : 'Documento della chiave non raggiungibile' };
         }
       }
 
@@ -404,6 +416,11 @@ export default ({ strapi }) => ({
       
       if (!credential) {
         throw new Error('Credential not found')
+      }
+      // FORK: le credenziali emesse con la firma OB3 si espongono esattamente
+      // come firmate (payload del JWT salvato), mai ricostruite o rifirmate in lettura.
+      if ((credential as any).ob3Jwt) {
+        return await decodeOb3Jwt((credential as any).ob3Jwt)
       }
       if (!credential.achievement.creator) {
         throw new Error('Credential is missing an associated achievement creator')

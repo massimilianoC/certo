@@ -49,3 +49,6 @@ logs
 # local utility files
 ROADMAP.md
 VISION.md
+# FORK: segreti locali e materiale in arrivo, mai in git
+secrets/
+ingest/

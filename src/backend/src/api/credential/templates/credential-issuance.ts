@@ -1,4 +1,9 @@
 // src/backend/src/api/credential/templates/credential-issuance.ts
+// FORK: email di emissione in italiano, con i dati dell'emittente configurato (non più
+// quelli di Schroedinger Hat), link alla verifica e al kit, nessun invito a
+// creare una password (il portale non è aperto ai destinatari).
+
+import { serviceIdentity } from '../../../openbadges/identity'
 
 interface Achievement {
   name: string
@@ -6,6 +11,7 @@ interface Achievement {
 
 interface Credential {
   credentialId: string
+  expirationDate?: string | Date | null // FORK: scadenza in evidenza
 }
 
 interface User {
@@ -18,130 +24,74 @@ interface TemplateParams {
   credential: Credential
   frontendUrl: string
   user: User | null
+  withAttachments?: boolean
 }
 
-export const generateCredentialIssuanceEmail = ({ achievement, credential, frontendUrl, user }: TemplateParams) => {
-  const subject = `You've received a new credential: ${achievement.name}`
+const esc = (s: string) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-  const text = `Congratulations! You have been awarded the "${achievement.name}" credential.
+export const generateCredentialIssuanceEmail = ({ achievement, credential, frontendUrl, withAttachments }: TemplateParams) => {
+  const brand = serviceIdentity() // FORK (F-19): colori dalla configurazione
+  const { issuerName, issuerEmail, issuerUrl: rawIssuerUrl } = brand
+  const issuerUrl = rawIssuerUrl && /^https?:\/\//i.test(rawIssuerUrl) ? rawIssuerUrl : undefined // FORK: solo http(s) nei link
+  const test = process.env.OB3_MARK_TEST === 'true' // FORK: marcatura di prova solo se richiesta
+  const base = frontendUrl.replace(/\/+$/, '')
+  const verifyUrl = `${base}/credentials/${encodeURIComponent(credential.credentialId)}`
+  // FORK: scadenza nell'email e su LinkedIn (data in ora italiana)
+  const expires = credential.expirationDate ? new Date(credential.expirationDate) : null
+  const validExpiry = expires && !Number.isNaN(expires.getTime()) ? expires : null
+  const expiryText = validExpiry ? validExpiry.toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+  const linkedInExpiry = validExpiry ? `&expirationYear=${validExpiry.getUTCFullYear()}&expirationMonth=${validExpiry.getUTCMonth() + 1}` : ''
+  const linkedInUrl = `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=${encodeURIComponent(achievement.name)}&organizationName=${encodeURIComponent(issuerName)}&issueYear=${new Date().getFullYear()}${linkedInExpiry}&certId=${encodeURIComponent(credential.credentialId)}&certUrl=${encodeURIComponent(verifyUrl)}`
 
-View your credential at: ${frontendUrl}/credentials/${credential.credentialId}
+  // FORK: link all'informativa privacy dell'ente (OB3_PRIVACY_URL, solo https)
+  const privacyUrl = /^https:\/\/\S+$/.test(process.env.OB3_PRIVACY_URL?.trim() || '') ? process.env.OB3_PRIVACY_URL!.trim() : undefined
 
-Follow our LinkedIn guide to add this credential to your LinkedIn profile: ${frontendUrl}/linkedin
+  const subject = `${test ? '[PROVA] ' : ''}Hai ricevuto un riconoscimento digitale: ${achievement.name}`
 
-If you need any support or have any question please contact us at hello@schroedinger-hat.org
+  const text = `${test ? 'ATTENZIONE: credenziale di PROVA, emessa in collaudo. Non attesta nulla.\n\n' : ''}Ciao,
 
-${user ? `
-A user account has been created for you to manage your credentials.
-Username: ${user.username}
-Email: ${user.email}
+${issuerName} ti ha conferito il riconoscimento digitale "${achievement.name}" (Open Badges 3.0).
+${expiryText ? `\nValido fino al ${expiryText}.\n` : ''}
+Vedi e verifica la credenziale:
+${verifyUrl}
 
-To set your password, please visit: ${frontendUrl}/forgot-password
-` : ''}
+${withAttachments ? 'In allegato trovi l\'attestato (PDF firmato) e il kit completo (ZIP): immagine del badge con la\ncredenziale incorporata, credenziale digitale firmata e istruzioni per la verifica, anche sul\nvalidatore ufficiale 1EdTech (verifybadge.org). Conserva questa email: i file non si scaricano dal portale.' : 'Per avere l\'attestato e il kit (immagine del badge con la credenziale incorporata,\ncredenziale digitale firmata e istruzioni) chiedili all\'emittente: non si scaricano dal portale.'}
 
-Thank you,
-The Certo Team`
+Aggiungilo a LinkedIn (Licenze e certificazioni):
+${linkedInUrl}
 
-  const linkedInUrl = `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=${encodeURIComponent(achievement.name)}&organizationId=53115782&issueYear=${new Date().getFullYear()}&certId=${credential.credentialId}&certUrl=${encodeURIComponent(frontendUrl + '/credentials/' + credential.credentialId)}`
+ID credenziale: ${credential.credentialId}
+
+${issuerEmail ? `Per informazioni: ${issuerEmail}\n\n` : ''}${privacyUrl ? `Informativa privacy: ${privacyUrl}\n\n` : ''}${issuerName}${issuerUrl ? `\n${issuerUrl}` : ''}`
 
   const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta http-equiv="X-UA-Compatible" content="IE=edge">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>You've Received a New Credential: ${achievement.name}</title>
-</head>
-<body style="margin: 0; padding: 0; width: 100%; background-color: #f4f4f7; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';">
-  <table width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation" style="background-color: #f4f4f7;">
-    <tr>
-      <td align="center" style="padding: 20px;">
-        <!--[if mso]>
-        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" align="center">
-        <tr>
-        <td>
-        <![endif]-->
-        <table border="0" cellpadding="0" cellspacing="0" role="presentation" style="width: 100%; max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
-          <!-- Header -->
-          <tr>
-            <td style="background-color: #2d3748; padding: 24px; text-align: center; border-top-left-radius: 8px; border-top-right-radius: 8px;">
-              <h1 style="margin: 0; font-size: 24px; color: #ffffff; font-weight: bold;">Certo</h1>
-            </td>
-          </tr>
-          <!-- Body -->
-          <tr>
-            <td style="padding: 32px;">
-              <h2 style="margin-top: 0; color: #2d3748; font-size: 22px;">Congratulations!</h2>
-              <p style="margin: 0; color: #4a5568; line-height: 1.6;">You have been awarded the "<strong>${achievement.name}</strong>" credential.</p>
-              
-              <table border="0" cellpadding="0" cellspacing="0" role="presentation" style="width: 100%; margin-top: 32px; margin-bottom: 16px;">
-                <tr>
-                  <td align="center">
-                    <a href="${frontendUrl}/credentials/${credential.credentialId}" target="_blank" style="display: inline-block; padding: 12px 24px; background-color: #3182ce; color: #ffffff; text-decoration: none; font-weight: bold; border-radius: 6px;">View Your Credential</a>
-                  </td>
-                </tr>
-              </table>
-              <!-- LinkedIn Add to Profile Button -->
-              <table border="0" cellpadding="0" cellspacing="0" role="presentation" style="width: 100%; margin-bottom: 32px;">
-                <tr>
-                  <td align="center">
-                    <a href="${linkedInUrl}" target="_blank" style="display: inline-block; padding: 12px 24px; background-color: #0077b5; color: #ffffff; text-decoration: none; font-weight: bold; border-radius: 6px;">
-                      <img src="https://download.linkedin.com/desktop/add2profile/buttons/en_US.png" alt="LinkedIn Add to Profile" style="height: 20px; vertical-align: middle; margin-right: 8px;" />
-                      Add to LinkedIn
-                    </a>
-                  </td>
-                </tr>
-              </table>
-
-              <div style="margin: 24px 0; padding: 16px; background: #f3f4f6; border-radius: 6px; text-align: center;">
-                <strong>Want to add this credential to your LinkedIn profile?</strong><br />
-                <a href="https://certo.schroedinger-hat.org/linkedin" style="color: #0077b5; text-decoration: underline;">Follow our LinkedIn guide</a>
-              </div>
-
-              <div style="margin: 24px 0; padding: 16px; background: #fef9c3; border-radius: 6px; text-align: center; color: #92400e;">
-                If you need any support or have any question please contact us at <a href="mailto:hello@schroedinger-hat.org" style="color: #92400e; text-decoration: underline;">hello@schroedinger-hat.org</a>
-              </div>
-
-              ${user ? `
-                <hr style="border: 0; height: 1px; background-color: #e2e8f0; margin: 0;" />
-                <div style="padding-top: 32px; padding-bottom: 32px;">
-                  <h3 style="margin-top: 0; color: #2d3748; font-size: 20px;">Your Account Information</h3>
-                  <p style="margin: 0; color: #4a5568; line-height: 1.6;">A user account has been created for you to manage your credentials and discover new opportunities.</p>
-                  <div style="background-color: #edf2f7; border-radius: 6px; padding: 20px; margin-top: 24px; margin-bottom: 24px;">
-                    <p style="margin: 0 0 10px 0; color: #4a5568;"><strong>Username:</strong> ${user.username}</p>
-                    <p style="margin: 0; color: #4a5568;"><strong>Email:</strong> ${user.email}</p>
-                  </div>
-                  <p style="margin: 0; color: #4a5568; line-height: 1.6;">To set your password and access your account, please click the button below and enter your email address.</p>
-                </div>
-                <table border="0" cellpadding="0" cellspacing="0" role="presentation" style="width: 100%;">
-                  <tr>
-                    <td align="center">
-                      <a href="${frontendUrl}/forgot-password" target="_blank" style="display: inline-block; padding: 12px 24px; background-color: #4a5568; color: #ffffff; text-decoration: none; font-weight: bold; border-radius: 6px;">Set Your Password</a>
-                    </td>
-                  </tr>
-                </table>
-              ` : ''}
-
-            </td>
-          </tr>
-          <!-- Footer -->
-          <tr>
-            <td style="padding: 24px; text-align: center; background-color: #edf2f7; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
-              <p style="margin: 0; font-size: 12px; color: #718096;">You received this email because you were issued a credential through Certo.</p>
-              <p style="margin: 5px 0 0 0; font-size: 12px; color: #718096;">&copy; ${new Date().getFullYear()} Certo. All rights reserved.</p>
-            </td>
-          </tr>
-        </table>
-        <!--[if mso]>
-        </td>
-        </tr>
-        </table>
-        <![endif]-->
-      </td>
-    </tr>
+<html lang="it">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(subject)}</title></head>
+<body style="margin:0;padding:0;background:#f4f4f4;font-family:Arial,Helvetica,sans-serif;color:#111;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f4f4;padding:24px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;">
+        <tr><td style="background:${brand.brandDark};padding:20px 28px;color:${brand.brandAccent};font-size:22px;font-weight:bold;">${esc(issuerName)} · Open Badge</td></tr>
+        ${test ? '<tr><td style="background:#fff3cd;color:#7a0000;padding:10px 28px;font-size:13px;font-weight:bold;">Credenziale di PROVA, emessa in collaudo. Non attesta nulla.</td></tr>' : ''}
+        <tr><td style="padding:28px;">
+          <p style="margin:0 0 12px;font-size:16px;">Ciao,</p>
+          <p style="margin:0 0 20px;font-size:16px;line-height:1.5;">${esc(issuerName)} ti ha conferito il riconoscimento digitale <strong>${esc(achievement.name)}</strong>, secondo lo standard internazionale Open Badges 3.0.</p>${expiryText ? `
+          <p style="margin:0 0 20px;font-size:15px;"><strong>Valido fino al ${esc(expiryText)}</strong></p>` : ''}
+          <p style="margin:0 0 24px;"><a href="${esc(verifyUrl)}" style="display:inline-block;padding:12px 22px;background:${brand.brandDark};color:${brand.brandAccent};text-decoration:none;font-weight:bold;">Vedi e verifica la credenziale</a></p>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.5;">${withAttachments ? 'In allegato trovi l\'<strong>attestato</strong> (PDF firmato) e il <strong>kit completo</strong> (ZIP): immagine del badge con la credenziale incorporata, credenziale digitale firmata e istruzioni per la verifica, anche sul validatore ufficiale 1EdTech (verifybadge.org). Conserva questa email: i file non si scaricano dal portale.' : 'Per avere l\'<strong>attestato</strong> e il <strong>kit</strong> chiedili all\'emittente: non si scaricano dal portale.'}</p>
+          <p style="margin:0 0 24px;"><a href="${esc(linkedInUrl)}" style="display:inline-block;padding:10px 18px;background:#0a66c2;color:#fff;text-decoration:none;">Aggiungi a LinkedIn</a></p>
+          <p style="margin:0;font-size:12px;color:#555;">ID credenziale: ${esc(credential.credentialId)}</p>
+        </td></tr>
+        <tr><td style="padding:18px 28px;border-top:1px solid #eee;font-size:12px;color:#555;line-height:1.5;">
+          ${issuerEmail ? `Per informazioni: <a href="mailto:${esc(issuerEmail)}" style="color:#111;">${esc(issuerEmail)}</a><br>` : ''}
+          ${privacyUrl ? `<a href="${esc(privacyUrl)}" style="color:#111;">Informativa privacy</a><br>` : ''}
+          ${esc(issuerName)}${issuerUrl ? ` &middot; <a href="${esc(issuerUrl)}" style="color:#111;">${esc(issuerUrl)}</a>` : ''}
+        </td></tr>
+      </table>
+    </td></tr>
   </table>
 </body>
 </html>`
 
   return { subject, text, html }
-} 
+}

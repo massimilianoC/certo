@@ -298,8 +298,7 @@ export class ApiClient {
 
       const payload = {
         data: {
-          achievementId: badgeId,
-          recipientId: recipient.id || 0,
+          achievementId: badgeId, // FORK (F-09): niente recipientId, il backend lo ignora
           recipient: {
             name: recipient.name,
             email: recipient.email
@@ -448,6 +447,18 @@ export class ApiClient {
    */
   async exportCertificate(id: number | string) {
     return this.get<any>(`/api/credentials/${encodeURIComponent(id)}/export`)
+  }
+
+  /**
+   * FORK: raw response bytes of a GET, without JSON parsing/re-serialization.
+   * Used to embed the exact OB3 credential emitted by the backend in downloads.
+   */
+  async getRawBytes(endpoint: string): Promise<Uint8Array> {
+    const response = await fetch(`${this.baseUrl}${endpoint}`, { headers: this.getHeaders(), credentials: 'omit' })
+    if (!response.ok) {
+      throw new Error(`API request failed with status ${response.status}`)
+    }
+    return new Uint8Array(await response.arrayBuffer())
   }
 
   /**

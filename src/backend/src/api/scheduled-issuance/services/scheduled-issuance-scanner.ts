@@ -19,6 +19,18 @@ export default () => ({
     });
   },
 
+  /** FORK (F-16): motivo per cui l'emissione non è più autorizzata, oppure null. */
+  async authorizationProblem(item: any, achievement: any): Promise<string | null> {
+    if (!item.scheduledById) return 'Emissione programmata senza utente';
+    const user = await strapi.db.query('plugin::users-permissions.user').findOne({
+      where: { id: item.scheduledById },
+      select: ['id', 'blocked'],
+    });
+    if (!user || user.blocked) return 'Utente che ha programmato l\'emissione assente o bloccato';
+    const owns = await (strapi.service('api::profile.multi-tenancy') as any).userOwnsProfile(user.id, achievement?.creator?.id);
+    return owns ? null : 'L\'utente non è più proprietario del profilo emittente';
+  },
+
   /**
    * Process a single scheduled issuance: issue the credential and update status.
    */
@@ -35,6 +47,16 @@ export default () => ({
         return false;
       }
 
+      // FORK (F-16): all'esecuzione l'utente che ha programmato deve esistere, non essere
+      // bloccato ed essere ancora proprietario del profilo emittente dell'achievement.
+      const denied = await this.authorizationProblem(item, achievement);
+      if (denied) {
+        await strapi.entityService.update('api::scheduled-issuance.scheduled-issuance' as any, item.id, {
+          data: { status: 'failed', failureReason: denied } as any,
+        });
+        return false;
+      }
+
       const credentialService = strapi.service('api::credential.credential');
       const recipient = await (credentialService as any).findOrCreateRecipientProfile({
         email: item.recipientEmail,
@@ -43,10 +65,12 @@ export default () => ({
 
       const credential = await credentialService.issue(
         achievement,
-        recipient,
+        // FORK (F-16): vale il nome scritto nella programmazione, non quello del profilo esistente
+        item.recipientName ? { ...recipient, name: item.recipientName } : recipient,
         [],
         item.expirationDate ? new Date(item.expirationDate).toISOString() : undefined,
         item.scheduledById ?? undefined,
+        { trustedId: true }, // FORK (F-09): profilo appena cercato per email
       );
 
       await strapi.entityService.update('api::scheduled-issuance.scheduled-issuance' as any, item.id, {
@@ -62,10 +86,10 @@ export default () => ({
         entityType: 'scheduled-issuance',
         entityId: String(item.id),
         actorType: 'system',
-        metadata: { credentialId: credential?.credentialId, recipientEmail: item.recipientEmail },
+        metadata: { credentialId: credential?.credentialId }, // FORK (F-14): senza email
       });
 
-      strapi.log.info(`[scheduled-issuance] Issued credential ${credential?.credentialId} to ${item.recipientEmail} (scheduled item #${item.id})`);
+      strapi.log.info(`[scheduled-issuance] Issued credential ${credential?.credentialId} (scheduled item #${item.id})`); // FORK (F-14): senza email
       return true;
     } catch (err: any) {
       strapi.log.error(`[scheduled-issuance] Failed to process item #${item.id}: ${err.message}`);

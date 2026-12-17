@@ -9,7 +9,7 @@ export default {
       path: '/achievements/create',
       handler: 'achievement.createAchievement',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
       },
     },
   ],

@@ -1,4 +1,5 @@
 import { createHmac } from 'crypto'
+import { assertSafeUrl } from '../../../utils/safe-fetch'; // FORK
 
 /**
  * Outbound webhook dispatch. Now uses the event bus for async, reliable delivery.
@@ -83,7 +84,10 @@ export default ({ strapi }: { strapi: any }) => ({
       .digest('hex');
 
     try {
+      // FORK: niente consegne verso reti interne o porte non https (SSRF da operatore)
+      await assertSafeUrl(subscription.url, 'Destinazione del webhook non ammessa');
       const response = await fetch(subscription.url, {
+        redirect: 'error',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

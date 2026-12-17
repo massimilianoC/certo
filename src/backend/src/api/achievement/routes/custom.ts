@@ -9,7 +9,7 @@ export default {
       path: '/achievements/:id/credentials',
       handler: 'achievement.findWithCredentials',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
       },
     },
     {
@@ -17,7 +17,7 @@ export default {
       path: '/achievements/creator/:creatorId',
       handler: 'achievement.findByCreator',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
       },
     },
   ],

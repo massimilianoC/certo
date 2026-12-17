@@ -36,9 +36,10 @@ export const generateCertificateSvg = async (data: CertificateData): Promise<str
     day: 'numeric'
   })
 
+  // FORK: href e ogni valore interpolato passano da escapeXml (SVG injection)
   // Badge image with fallback
   const badgeImage = badgeImageUrl
-    ? `<image href="${badgeImageUrl}" x="350" y="120" width="100" height="100" />`
+    ? `<image href="${escapeXml(badgeImageUrl)}" x="350" y="120" width="100" height="100" />`
     : `<circle cx="400" cy="160" r="50" fill="#ffd700" /><text x="400" y="170" text-anchor="middle" font-size="40" font-weight="bold" fill="#333">🏆</text>`
 
   // QR code linking to the credential's public verification page - placed
@@ -89,7 +90,7 @@ export const generateCertificateSvg = async (data: CertificateData): Promise<str
   <text x="400" y="440" font-family="'Georgia', serif" font-size="22" font-weight="bold" text-anchor="middle" fill="#333">${escapeXml(issuerName)}</text>
   
   <!-- Date -->
-  <text x="400" y="490" font-family="'Georgia', serif" font-size="16" text-anchor="middle" fill="#555">on ${formattedDate}</text>
+  <text x="400" y="490" font-family="'Georgia', serif" font-size="16" text-anchor="middle" fill="#555">on ${escapeXml(formattedDate)}</text>
   
   <!-- Signature Line -->
   <line x1="250" y1="450" x2="550" y2="450" stroke="#333" stroke-width="1" />

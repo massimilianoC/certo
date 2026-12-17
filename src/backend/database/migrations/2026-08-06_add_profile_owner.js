@@ -2,6 +2,9 @@
 
 module.exports = {
   async up(knex) {
+    // FORK: first installation runs migrations before Strapi schema sync.
+    // The declared Profile.owner relation is created by schema sync.
+    if (!(await knex.schema.hasTable('profiles')) || !(await knex.schema.hasTable('up_users'))) return;
     // Check if column already exists to support idempotent runs
     const hasColumn = await knex.schema.hasColumn('profiles', 'owner_id');
     if (hasColumn) {
@@ -22,6 +25,7 @@ module.exports = {
   },
 
   async down(knex) {
+    if (!(await knex.schema.hasTable('profiles')) || !(await knex.schema.hasColumn('profiles', 'owner_id'))) return;
     // Drop the foreign key and column on rollback
     return knex.schema.table('profiles', (table) => {
       table.dropForeign('owner_id');

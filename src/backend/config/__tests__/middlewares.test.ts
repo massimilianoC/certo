@@ -15,9 +15,11 @@ function ctxWithOrigin(origin?: string) {
 }
 
 describe('CORS origin function', () => {
-  it('allows a default whitelisted origin', () => {
+  // FORK: fuori dalla produzione sono ammessi solo frontend e backend locali
+  it('allows only the local origins by default outside production', () => {
     const origin = buildOriginFn()
-    expect(origin(ctxWithOrigin('https://certo.schroedinger-hat.org'))).toBe('https://certo.schroedinger-hat.org')
+    expect(origin(ctxWithOrigin('http://localhost:3000'))).toBe('http://localhost:3000')
+    expect(origin(ctxWithOrigin('https://badge.example.org'))).toBe('')
   })
 
   it('does not throw and returns a string for a non-whitelisted origin (regression for #75)', () => {
@@ -42,8 +44,10 @@ describe('CORS origin function', () => {
     expect(origin(ctxWithOrigin('https://not-allowed.example.com'))).toBe('')
   })
 
-  it('matches Netlify deploy-preview URLs via the existing regex', () => {
+  // FORK: le origini dell'istanza upstream (dominio e anteprime Netlify) non sono ammesse
+  it('rejects the upstream CERTo origins', () => {
     const origin = buildOriginFn()
-    expect(origin(ctxWithOrigin('https://deploy-preview-42--certo.netlify.app'))).toBe('https://deploy-preview-42--certo.netlify.app')
+    expect(origin(ctxWithOrigin('https://certo.schroedinger-hat.org'))).toBe('')
+    expect(origin(ctxWithOrigin('https://deploy-preview-42--certo.netlify.app'))).toBe('')
   })
 })

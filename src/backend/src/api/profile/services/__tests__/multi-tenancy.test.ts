@@ -33,28 +33,18 @@ describe('Multi-Tenancy Service', () => {
       expect(global.strapi.entityService.findMany).toHaveBeenCalledWith(
         'api::profile.profile',
         {
-          filters: {
-            $or: [
-              { owner: { id: 123 } },
-              { owner: null },
-            ],
-          },
+          filters: { owner: { id: 123 } },
         }
       );
       expect(result).toEqual(mockProfiles);
     });
 
-    it('should also return profiles with no owner (backward compatibility)', async () => {
-      const mockProfiles = [
-        { id: 1, name: 'Legacy Profile', owner: null },
-        { id: 2, name: 'Owned Profile', owner: { id: 123 } },
-      ];
-
-      (global.strapi.entityService.findMany as jest.Mock).mockResolvedValue(mockProfiles);
-
-      const result = await service.getUserProfiles(123);
-
-      expect(result).toEqual(mockProfiles);
+    // FORK: i profili senza owner non sono più inclusi (policy "solo proprietario")
+    it('does not ask for profiles with no owner', async () => {
+      (global.strapi.entityService.findMany as jest.Mock).mockResolvedValue([]);
+      await service.getUserProfiles(123);
+      const filters = (global.strapi.entityService.findMany as jest.Mock).mock.calls[0][1].filters;
+      expect(JSON.stringify(filters)).not.toContain('null');
     });
 
     it('should return empty array if user has no profiles', async () => {
@@ -95,14 +85,21 @@ describe('Multi-Tenancy Service', () => {
       expect(result).toBe(false);
     });
 
-    it('should return true for a profile with no owner (legacy resource)', async () => {
+    it('requests the owner relation (fork)', async () => {
+      (global.strapi.entityService.findOne as jest.Mock).mockResolvedValue(null);
+      await service.userOwnsProfile(123, 1);
+      expect(global.strapi.entityService.findOne).toHaveBeenCalledWith('api::profile.profile', 1, { populate: ['owner'] });
+    });
+
+    // FORK: un profilo senza owner non appartiene a nessuno
+    it('should return false for a profile with no owner', async () => {
       const mockProfile = { id: 1, name: 'Legacy Profile', owner: null };
 
       (global.strapi.entityService.findOne as jest.Mock).mockResolvedValue(mockProfile);
 
       const result = await service.userOwnsProfile(123, 1);
 
-      expect(result).toBe(true);
+      expect(result).toBe(false);
     });
   });
 
@@ -160,7 +157,8 @@ describe('Multi-Tenancy Service', () => {
       expect(result).toBe(false);
     });
 
-    it('should return true if issuer profile has no owner (legacy resource)', async () => {
+    // FORK: emittente senza owner = nessun accesso
+    it('should return false if issuer profile has no owner', async () => {
       const mockCredential = {
         id: 1,
         credentialId: 'urn:uuid:legacy',
@@ -172,10 +170,11 @@ describe('Multi-Tenancy Service', () => {
 
       const result = await service.userCanAccessCredential(123, 1);
 
-      expect(result).toBe(true);
+      expect(result).toBe(false);
     });
 
-    it('should return true if recipient profile has no owner (legacy resource)', async () => {
+    // FORK: i profili destinatario nascono senza owner: non aprono la credenziale a tutti.
+    it('should return false if only the recipient profile has no owner', async () => {
       const mockCredential = {
         id: 1,
         credentialId: 'urn:uuid:legacy',
@@ -187,7 +186,16 @@ describe('Multi-Tenancy Service', () => {
 
       const result = await service.userCanAccessCredential(123, 1);
 
-      expect(result).toBe(true);
+      expect(result).toBe(false);
+    });
+
+    // FORK: senza populate la relazione owner non arriva e il controllo passava sempre.
+    it('requests the nested owner relations', async () => {
+      (global.strapi.entityService.findOne as jest.Mock).mockResolvedValue(null);
+      await service.userCanAccessCredential(123, 1);
+      expect(global.strapi.entityService.findOne).toHaveBeenCalledWith('api::credential.credential', 1, {
+        populate: { issuer: { populate: ['owner'] }, recipient: { populate: ['owner'] } },
+      });
     });
   });
 
@@ -228,7 +236,8 @@ describe('Multi-Tenancy Service', () => {
       expect(result).toBe(false);
     });
 
-    it('should return true if creator profile has no owner (legacy resource)', async () => {
+    // FORK: creatore senza owner = nessun accesso
+    it('should return false if creator profile has no owner', async () => {
       const mockAchievement = {
         id: 1,
         name: 'Legacy Achievement',
@@ -239,7 +248,7 @@ describe('Multi-Tenancy Service', () => {
 
       const result = await service.userCanAccessAchievement(123, 1);
 
-      expect(result).toBe(true);
+      expect(result).toBe(false);
     });
   });
 
@@ -256,12 +265,19 @@ describe('Multi-Tenancy Service', () => {
       ];
 
       (global.strapi.entityService.findMany as jest.Mock)
-        .mockResolvedValueOnce(mockProfileIds)
+        .mockResolvedValueOnce([{ id: 1 }, { id: 9 }]) // accessibili: propri + senza owner
+        .mockResolvedValueOnce([{ id: 1 }]) // FORK: solo quelli posseduti
         .mockResolvedValueOnce(mockCredentials);
 
       const result = await service.getUserCredentials(123);
 
       expect(result).toEqual(mockCredentials);
+      // FORK: il destinatario conta solo se posseduto davvero
+      const filters = (global.strapi.entityService.findMany as jest.Mock).mock.calls[2][1].filters;
+      expect(filters.$or).toEqual([
+        { issuer: { id: { $in: [1, 9] } } },
+        { recipient: { id: { $in: [1] } } },
+      ]);
     });
   });
 
@@ -275,6 +291,7 @@ describe('Multi-Tenancy Service', () => {
 
       (global.strapi.entityService.findMany as jest.Mock)
         .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]) // FORK: profili posseduti
         .mockResolvedValueOnce(mockCredentials)
         .mockResolvedValueOnce(mockEvidence);
 
@@ -284,7 +301,7 @@ describe('Multi-Tenancy Service', () => {
     });
 
     it('should return empty array if user has no credentials', async () => {
-      (global.strapi.entityService.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      (global.strapi.entityService.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
 
       const result = await service.getUserEvidence(123);
 

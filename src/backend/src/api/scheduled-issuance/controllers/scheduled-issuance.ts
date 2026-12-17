@@ -23,6 +23,9 @@ export default factories.createCoreController('api::scheduled-issuance.scheduled
 
     const achievement = await strapi.entityService.findOne('api::achievement.achievement', achievementId);
     if (!achievement) return ctx.notFound('Achievement not found');
+    // FORK: si programma solo per achievement dei propri profili (lo scanner poi firma a nome dell'emittente)
+    const canUse = await strapi.service('api::profile.multi-tenancy').userCanAccessAchievement(ctx.state.user.id, Number(achievementId));
+    if (!canUse) return ctx.forbidden('Not your achievement');
 
     const item = await strapi.entityService.create('api::scheduled-issuance.scheduled-issuance' as any, {
       data: {
@@ -38,24 +41,19 @@ export default factories.createCoreController('api::scheduled-issuance.scheduled
       } as any,
     });
 
-    strapi.log.info(`[scheduled-issuance] Scheduled #${item.id} for ${recipientEmail} on ${parsed.toISOString()}`);
+    strapi.log.info(`[scheduled-issuance] Scheduled #${item.id} on ${parsed.toISOString()}`); // FORK (F-14): senza email
     return { data: item };
   },
 
   /**
-   * List scheduled issuances. Issuers see all; others see their own.
+   * List scheduled issuances. FORK: everyone sees only their own (upstream:
+   * any issuer saw all, with other tenants' recipient emails).
    */
   async find(ctx) {
     if (!ctx.state.user) return ctx.unauthorized('You must be logged in');
 
-    const profiles = await strapi.entityService.findMany('api::profile.profile', {
-      filters: { owner: { id: ctx.state.user.id } } as any,
-    });
-    const isIssuer = (profiles as any[]).some((p: any) => ['Issuer', 'Both'].includes(p.profileType));
-
-    const filters: any = {};
-    if (!isIssuer) filters.scheduledById = ctx.state.user.id;
-    if (ctx.query.status) filters.status = ctx.query.status;
+    const filters: any = { scheduledById: ctx.state.user.id };
+    if (typeof ctx.query.status === 'string') filters.status = ctx.query.status;
 
     const items = await strapi.entityService.findMany('api::scheduled-issuance.scheduled-issuance' as any, {
       filters,
@@ -78,13 +76,9 @@ export default factories.createCoreController('api::scheduled-issuance.scheduled
     if (!item) return ctx.notFound('Scheduled issuance not found');
     if (item.status !== 'pending') return ctx.badRequest(`Cannot cancel — status is already '${item.status}'`);
 
-    // Owner or issuer can cancel
+    // FORK: solo chi l'ha programmata (upstream: anche qualunque emittente)
     if (item.scheduledById !== ctx.state.user.id) {
-      const profiles = await strapi.entityService.findMany('api::profile.profile', {
-        filters: { owner: { id: ctx.state.user.id } } as any,
-      });
-      const isIssuer = (profiles as any[]).some((p: any) => ['Issuer', 'Both'].includes(p.profileType));
-      if (!isIssuer) return ctx.forbidden('You can only cancel your own scheduled issuances');
+      return ctx.forbidden('You can only cancel your own scheduled issuances');
     }
 
     await strapi.entityService.update('api::scheduled-issuance.scheduled-issuance' as any, id, {

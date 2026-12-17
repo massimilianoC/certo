@@ -33,15 +33,20 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
   // Custom controller methods for profile
 
   /**
-   * Persist ownership for newly-created profiles. Existing ownerless profiles
-   * remain readable for backward compatibility and are claimed on first edit.
+   * Persist ownership for newly-created profiles. FORK: ownerless profiles
+   * belong to nobody and are assigned from the CMS.
    */
   async create(ctx) {
-    if (ctx.state.user) {
-      ctx.request.body ??= {};
-      ctx.request.body.data ??= {};
-      ctx.request.body.data.owner = ctx.state.user.id;
-    }
+    if (!ctx.state.user) return ctx.unauthorized('You must be logged in'); // FORK
+    // FORK: solo campi descrittivi. Le relazioni (issuedCredentials, createdAchievements,
+    // owner…) dal client permettevano di "adottare" credenziali e achievement altrui.
+    const input = (ctx.request.body?.data ?? {}) as Record<string, unknown>;
+    const allowed = ['name', 'email', 'url', 'telephone', 'description', 'image', 'profileType'];
+    const data: Record<string, unknown> = Object.fromEntries(
+      Object.entries(input).filter(([key]) => allowed.includes(key))
+    );
+    data.owner = ctx.state.user.id;
+    ctx.request.body = { data };
 
     return super.create(ctx);
   },
@@ -54,7 +59,8 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       });
 
       if (!profile) return ctx.notFound('Profile not found');
-      if (profile.owner && profile.owner.id !== ctx.state.user.id) {
+      // FORK: un profilo senza owner non si "rivendica" più modificandolo: si assegna dal CMS
+      if (!profile.owner || profile.owner.id !== ctx.state.user.id) {
         return ctx.forbidden('You cannot update this profile');
       }
 
@@ -93,9 +99,10 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
 
       const userEmail = ctx.state.user.email;
       
-      // Find profile by email
+      // FORK: profilo di cui l'utente è owner (per email poteva essere un profilo
+      // destinatario o creato da altri con la stessa email)
       const profiles = await strapi.entityService.findMany('api::profile.profile', {
-        filters: { email: userEmail },
+        filters: { owner: { id: ctx.state.user.id } } as any, sort: { id: 'asc' } as any, // FORK: per proprietario, non per email
         status: 'published',
         limit: 1
       });
@@ -108,7 +115,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       return ctx.notFound('Profile not found for the current user');
     } catch (err) {
       console.error('Error fetching current user profile:', err);
-      return ctx.badRequest('Error fetching profile', { error: err });
+      return ctx.badRequest('Error fetching profile'); // FORK (F-18): niente oggetto errore nella risposta
     }
   },
 
@@ -124,7 +131,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       }
 
       const profiles = await strapi.entityService.findMany('api::profile.profile', {
-        filters: { email: ctx.state.user.email },
+        filters: { owner: { id: ctx.state.user.id } } as any, sort: { id: 'asc' } as any, // FORK: per proprietario, non per email
         status: 'published',
         limit: 1,
       });
@@ -137,7 +144,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       return await dataPortability.exportProfileData(profiles[0]);
     } catch (err) {
       console.error('Error exporting profile data:', err);
-      return ctx.badRequest('Error exporting profile data', { error: err });
+      return ctx.badRequest('Error exporting profile data'); // FORK (F-18): niente oggetto errore nella risposta
     }
   },
 
@@ -159,7 +166,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       }
 
       const profiles = await strapi.entityService.findMany('api::profile.profile', {
-        filters: { email: ctx.state.user.email },
+        filters: { owner: { id: ctx.state.user.id } } as any, sort: { id: 'asc' } as any, // FORK: per proprietario, non per email
         status: 'published',
         limit: 1,
       });
@@ -183,7 +190,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       return { success: true, summary };
     } catch (err) {
       console.error('Error deleting profile data:', err);
-      return ctx.badRequest('Error deleting profile data', { error: err });
+      return ctx.badRequest('Error deleting profile data'); // FORK (F-18): niente oggetto errore nella risposta
     }
   },
 
@@ -200,7 +207,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       }
 
       const profiles = await strapi.entityService.findMany('api::profile.profile', {
-        filters: { email: ctx.state.user.email },
+        filters: { owner: { id: ctx.state.user.id } } as any, sort: { id: 'asc' } as any, // FORK: per proprietario, non per email
         status: 'published',
         limit: 1,
       });
@@ -213,7 +220,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       return await dataPortability.importProfileData(profiles[0], ctx.request.body || {});
     } catch (err) {
       console.error('Error importing profile data:', err);
-      return ctx.badRequest('Error importing profile data', { error: err });
+      return ctx.badRequest('Error importing profile data'); // FORK (F-18): niente oggetto errore nella risposta
     }
   },
 
@@ -230,7 +237,7 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       }
 
       const profiles = await strapi.entityService.findMany('api::profile.profile', {
-        filters: { email: ctx.state.user.email },
+        filters: { owner: { id: ctx.state.user.id } } as any, sort: { id: 'asc' } as any, // FORK: per proprietario, non per email
         status: 'published',
         limit: 1,
       });
@@ -244,14 +251,23 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       return { data: stats };
     } catch (err) {
       strapi.log.error('[dashboardStats] Error fetching stats', { error: (err as Error).message });
-      return ctx.badRequest('Error fetching dashboard stats', { error: (err as Error).message });
+      return ctx.badRequest('Error fetching dashboard stats'); // FORK (F-18): dettaglio solo nel log
     }
   },
 
   async findIssuedCredentials(ctx) {
     try {
       const { id } = ctx.params
-      
+
+      // FORK: solo il proprietario del profilo emittente vede le sue credenziali emesse
+      if (!ctx.state.user) {
+        return ctx.unauthorized('You must be logged in')
+      }
+      const owns = await strapi.service('api::profile.multi-tenancy').userOwnsProfile(ctx.state.user.id, id)
+      if (!owns) {
+        return ctx.forbidden('Not your profile')
+      }
+
       const profile = await strapi.entityService.findOne('api::profile.profile', id, {
         status: 'published',
         populate: {
@@ -260,7 +276,8 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
               achievement: {
                 populate: ['image']
               },
-              recipient: true
+              recipient: true,
+              issuer: true, // FORK: altrimenti la card mostra "Unknown Issuer"
             }
           }
         }
@@ -272,14 +289,24 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
       
       return { data: profile.issuedCredentials || [] }
     } catch (err) {
-      ctx.badRequest('Error fetching issued credentials', { error: err })
+      console.error('Error fetching issued credentials:', err) // FORK (F-18): dettaglio nel log, non nella risposta
+      ctx.badRequest('Error fetching issued credentials')
     }
   },
   
   async findReceivedCredentials(ctx) {
     try {
       const { id } = ctx.params
-      
+
+      // FORK: come per le emesse, solo il proprietario del profilo (prima: chiunque con login)
+      if (!ctx.state.user) {
+        return ctx.unauthorized('You must be logged in')
+      }
+      const owns = await strapi.service('api::profile.multi-tenancy').userOwnsProfile(ctx.state.user.id, id)
+      if (!owns) {
+        return ctx.forbidden('Not your profile')
+      }
+
       const profile = await strapi.entityService.findOne('api::profile.profile', id, {
         status: 'published',
         populate: {
@@ -302,7 +329,8 @@ export default factories.createCoreController('api::profile.profile', ({ strapi 
 
       return { data: profile.receivedCredentials || [] }
     } catch (err) {
-      ctx.badRequest('Error fetching received credentials', { error: err })
+      console.error('Error fetching received credentials:', err) // FORK (F-18): dettaglio nel log, non nella risposta
+      ctx.badRequest('Error fetching received credentials')
     }
   },
 

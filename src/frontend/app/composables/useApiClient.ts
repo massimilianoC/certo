@@ -62,6 +62,10 @@ interface Recipient {
   email: string
   organization?: string
   expirationDate?: string
+  // FORK: nome e cognome separati e identificativo personale
+  givenName?: string
+  familyName?: string
+  personalId?: { type: 'national' | 'foreign', number: string, country?: string }
 }
 
 export default () => {
@@ -84,10 +88,10 @@ export default () => {
   async function getAvailableBadges(creatorId?: string): Promise<StrapiResponse<Badge[]>> {
     try {
       const headers = await getHeaders()
-      let url = `${apiUrl}/api/achievements?populate=*`
-      if (creatorId) {
-        url = `${apiUrl}/api/achievements/creator/${creatorId}?populate=*`
-      }
+      // FORK: /api/achievements restituisce già solo gli achievement dei profili
+      // dell'operatore; /achievements/creator/:id è chiusa dalla policy.
+      void creatorId
+      const url = `${apiUrl}/api/achievements`
       const response = await fetch(url, {
         headers,
         credentials: 'include' // Include cookies if needed
@@ -179,7 +183,20 @@ export default () => {
     }
   }
 
+  // FORK: impostazioni del modulo di emissione (identificativo personale)
+  async function getIssueSettings(): Promise<{ personalId: { mode: 'required' | 'optional' | 'off', label: string, format: 'it-cf' | 'none' } } | null> {
+    try {
+      const headers = await getHeaders()
+      const response = await fetch(`${apiUrl}/api/ob3/settings`, { headers, credentials: 'include' })
+      return response.ok ? await response.json() : null
+    }
+    catch {
+      return null
+    }
+  }
+
   return {
+    getIssueSettings,
     getAvailableBadges,
     issueBadge,
     batchIssueBadges,

@@ -1,5 +1,7 @@
 # Security
 
+> **FORK:** this document describes upstream Certo. In this fork the public role can only verify and validate, and every other `/api` route requires an operator login with ownership checks. See [sicurezza-privacy.md](./sicurezza-privacy.md).
+
 This describes Certo's *actual current* security posture — what's
 implemented today. Gaps are called
 out explicitly rather than glossed over; see
@@ -107,7 +109,7 @@ defaults, not secrets:
 | `TRANSFER_TOKEN_SALT` | Strapi data-transfer token hashing |
 | `ENCRYPTION_KEY` | Per-issuer private signing keys at rest (see above) |
 
-The old single shared `ED25519_PRIVATE_KEY_PKCS8` var (and the committed
+**FORK:** `docker-compose.yml` no longer ships default secrets or the old key; every secret is required (`${VAR:?}`). The old single shared `ED25519_PRIVATE_KEY_PKCS8` var (and the committed
 `ed25519-private.pem`/`ed25519-public.pem` files at the repo root) are
 leftover from before per-issuer keys existed and are no longer read by any
 code path — see

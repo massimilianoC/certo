@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { apiClient } from '~/api/api-client'
-
 defineOptions({
   name: 'CertificateCard'
 })
@@ -19,7 +17,6 @@ const props = defineProps({
 const emit = defineEmits(['export', 'revoke', 'view', 'download'])
 
 const isMenuOpen = ref(false)
-const isExporting = ref(false)
 
 // Extract properties from the certificate with fallbacks for different data structures
 const {
@@ -37,7 +34,7 @@ const {
 // Get derived values with fallbacks
 const achievementName = achievement?.name || props.certificate.name || 'Unknown Achievement'
 const achievementDescription = description || achievement?.description || props.certificate.description || 'No description available'
-const issuerName = issuer?.name || props.certificate.issuerName || 'Unknown Issuer'
+const issuerName = issuer?.name || props.certificate.issuerName || 'non indicato'
 const formattedIssuanceDate = formatDate(issuanceDate || issuedOn)
 
 // Helper function to format dates
@@ -95,32 +92,10 @@ const badgeImageUrl = computed(() => {
   return '/placeholder-badge.png'
 })
 
-async function handleExport() {
-  isExporting.value = true
-  try {
-    const exportResponse = await apiClient.exportCertificate(id)
-    const exportData = exportResponse?.data
-    if (import.meta.client && exportData) {
-      // Create a download link for the exported credential data only
-      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `certificate-${id}.json`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    }
-    emit('export')
-  }
-  catch (error) {
-    console.error('Error exporting certificate:', error)
-  }
-  finally {
-    isExporting.value = false
-  }
-}
+const toast = useSimpleToast()
+
+const { downloadKitFile } = useKitDownload()
+const kitId = String(props.certificate.credentialId || id)
 
 /*
 async function handleRevoke() {
@@ -159,8 +134,6 @@ function getVerificationUrl() {
 }
 */
 
-const toast = useSimpleToast()
-
 function copyToClipboard() {
   if (!import.meta.client) {
     return
@@ -177,47 +150,31 @@ function copyToClipboard() {
   }
 }
 
-async function handleDownload() {
-  if (!import.meta.client || !badgeImageUrl.value) {
+// FORK: download dal kit del server: il file contiene sempre la credenziale firmata
+const DOWNLOADS = [
+  { file: 'attestato.pdf', label: 'Scarica attestato (PDF firmato)' },
+  { file: 'badge.png', label: 'Scarica badge (PNG con credenziale)' },
+  { file: 'credential.jwt', label: 'Scarica credenziale firmata (JWT)' },
+  { file: 'kit.zip', label: 'Scarica kit completo (ZIP)' },
+] as const
+const busyFile = ref<string | null>(null)
+async function downloadFile(file: typeof DOWNLOADS[number]['file']) {
+  if (!import.meta.client || busyFile.value) {
     return
   }
-
+  busyFile.value = file
   try {
-    const a = document.createElement('a')
-    a.href = badgeImageUrl.value
-    // Suggest a filename for the download
-    a.download = `${achievementName.replace(/\s+/g, '-')}-certificate.png`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    emit('download')
+    await downloadKitFile(kitId, file)
+    toast.show('Download completato', `File scaricato: ${file}`, 'success')
+    isMenuOpen.value = false
+    emit(file === 'credential.jwt' ? 'export' : 'download')
   }
-  catch (error) {
-    console.error('Error downloading certificate image:', error)
+  catch (error: any) {
+    toast.show('Download non riuscito', error?.message || 'Errore sconosciuto', 'error')
   }
-}
-
-function openCertificateInNewTab() {
-  if (typeof window !== 'undefined') {
-    window.open(apiClient.getCertificateUrl(id), '_blank')
+  finally {
+    busyFile.value = null
   }
-}
-
-// Utility to generate LinkedIn Add to Profile URL
-function getLinkedInAddToProfileUrl() {
-  const certName = achievementName
-  const certIdValue = credentialId || id
-  const issueDateValue = issuanceDate || issuedOn
-  const params = new URLSearchParams({
-    startTask: 'CERTIFICATION_NAME',
-    name: certName,
-    organizationId: '53115782',
-    issueYear: issueDateValue ? new Date(issueDateValue).getFullYear().toString() : '',
-    issueMonth: issueDateValue ? (new Date(issueDateValue).getMonth() + 1).toString() : '',
-    certId: certIdValue,
-    certUrl: import.meta.client ? `${window.location.origin}/credentials/${certIdValue}` : ''
-  })
-  return `https://www.linkedin.com/profile/add?${params.toString()}`
 }
 </script>
 
@@ -244,13 +201,22 @@ function getLinkedInAddToProfileUrl() {
             <div class="w-4 h-4 i-heroicons-calendar mr-2" />
             {{ formattedIssuanceDate }}
           </div>
+          <!-- FORK: etichette esplicite e icone corrette (prima erano invertite) -->
           <div class="flex items-center text-sm text-text-secondary">
-            <div class="w-4 h-4 i-heroicons-user mr-2" />
-            {{ issuerName }}
+            <div class="w-4 h-4 i-heroicons-building-office mr-2" />
+            Emittente: {{ issuerName }}
           </div>
           <div v-if="showRecipient" class="flex items-center text-sm text-text-secondary">
-            <div class="w-4 h-4 i-heroicons-building-office mr-2" />
-            {{ recipient?.name || 'Unknown Recipient' }}
+            <div class="w-4 h-4 i-heroicons-user mr-2" />
+            Destinatario: {{ props.certificate.recipientName || recipient?.name || recipient?.email || 'non indicato' }}
+          </div>
+          <!-- FORK: email del destinatario ed esito dell'invio (solo nel pannello dell'operatore) -->
+          <div v-if="showRecipient && (props.certificate.recipientEmail || recipient?.email)" class="flex items-center text-sm text-text-secondary">
+            <div class="w-4 h-4 i-heroicons-envelope mr-2" />
+            {{ props.certificate.recipientEmail || recipient?.email }}
+            <span v-if="props.certificate.emailStatus" class="ml-1" :class="props.certificate.emailStatus === 'failed' ? 'text-red-700' : ''">
+              · email {{ props.certificate.emailStatus === 'sent' ? 'inviata' : props.certificate.emailStatus === 'failed' ? 'NON inviata' : props.certificate.emailStatus }}
+            </span>
           </div>
         </div>
       </div>
@@ -270,49 +236,28 @@ function getLinkedInAddToProfileUrl() {
             v-if="isMenuOpen"
             class="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-10"
           >
-            <!-- LinkedIn Add to Profile Button -->
-            <a
-              :href="getLinkedInAddToProfileUrl()"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="block w-full text-left px-4 py-2 text-sm text-[#0077b5] hover:bg-[#eaf4fb] font-medium"
-              aria-label="Add this certificate to your LinkedIn profile"
-            >
-              <img src="https://download.linkedin.com/desktop/add2profile/buttons/en_US.png" alt="LinkedIn Add to Profile" class="inline h-4 w-auto mr-2 align-middle">
-              Add to LinkedIn
-            </a>
+            <!-- FORK: ogni voce dice il formato e scarica davvero il file (con la credenziale firmata) -->
             <a
               :href="getCredentialUrl()"
               target="_blank"
               class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
             >
-              View Certificate
+              Apri la pagina di verifica
             </a>
             <button
-              class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
-              @click="handleDownload"
+              v-for="item in DOWNLOADS"
+              :key="item.file"
+              :disabled="busyFile !== null"
+              class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+              @click="downloadFile(item.file)"
             >
-              Download Badge
-            </button>
-            <button
-              class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
-              @click="openCertificateInNewTab"
-            >
-              Download Certificate
+              {{ busyFile === item.file ? 'Download in corso…' : item.label }}
             </button>
             <button
               class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
               @click="copyToClipboard"
             >
-              Copy Verification Link
-            </button>
-            <button
-              :disabled="isExporting"
-              class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-              @click="handleExport"
-            >
-              <span v-if="isExporting">Exporting...</span>
-              <span v-else>Export to JSON</span>
+              Copia il link di verifica
             </button>
           </div>
         </transition>
@@ -323,5 +268,8 @@ function getLinkedInAddToProfileUrl() {
     <div class="mt-4 aspect-[16/9] bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
       <img :src="badgeImageUrl" alt="Credential Badge Image" class="w-full h-full object-contain">
     </div>
+
+    <!-- FORK: extra actions provided by the parent (e.g. dashboard) -->
+    <slot name="actions" />
   </div>
 </template>

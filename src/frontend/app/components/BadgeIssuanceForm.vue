@@ -474,9 +474,10 @@ function handleCsvButtonClick() {
                     {{ selectedBadge.attributes?.criteria?.narrative || selectedBadge.criteria?.narrative }}
                   </p>
                   <a
-                    v-if="selectedBadge.attributes?.criteria?.url || selectedBadge.criteria?.url"
-                    :href="selectedBadge.attributes?.criteria?.url || selectedBadge.criteria?.url"
+                    v-if="safeUrl(selectedBadge.attributes?.criteria?.url || selectedBadge.criteria?.url)"
+                    :href="safeUrl(selectedBadge.attributes?.criteria?.url || selectedBadge.criteria?.url)!"
                     target="_blank"
+                    rel="noopener noreferrer"
                     class="text-primary-600 hover:text-primary-700 mt-1 inline-block"
                   >
                     View Detailed Criteria

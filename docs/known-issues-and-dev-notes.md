@@ -36,9 +36,9 @@ several of them are the kind of thing that tends to silently regress.
    [open-badges.md](./open-badges.md#signing)) and encrypted at rest via a
    new `ENCRYPTION_KEY`-derived AES-256-GCM key (`utils/key-encryption.ts`).
    The `.pem` files were removed (Aug 2026 cleanup); the
-   `ED25519_PRIVATE_KEY_PKCS8` env var in `docker-compose.yml` is **kept**
-   for legacy support so old container environments referencing it don't
-   error, even though no code path reads it any more.
+   `ED25519_PRIVATE_KEY_PKCS8` env var was kept in `docker-compose.yml`
+   for legacy support. **FORK:** removed from `docker-compose.yml` together
+   with its committed default key; no code path reads it.
    `ENCRYPTION_KEY` itself has the same "make sure production generates its
    own, don't reuse the dev default" caveat the old key had.
 

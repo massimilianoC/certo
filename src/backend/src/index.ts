@@ -1,9 +1,13 @@
 import type { Core } from '@strapi/strapi';
 import { seedDevelopmentData } from './bootstrap/seed-data';
 import { setupPermissions } from './bootstrap/permissions-setup';
+import { enforceUsersPermissionsSettings } from './bootstrap/users-permissions-settings'; // FORK
 import { warnIfDefaultAdminCredentials } from './bootstrap/default-credentials-warning';
 import { registerMonitoringRoutes } from './monitoring/routes';
 import { createEventBus } from './utils/event-bus';
+import { publishRevocationList } from './openbadges/ob3/revocation'; // FORK
+import { archiveDir, reconcileArchive } from './openbadges/archive/archive'; // FORK: archivio di processo
+import { registerCmsAudit } from './openbadges/audit/audit'; // FORK: registro delle modifiche dal CMS
 
 /**
  * Main entry point for the Strapi application
@@ -31,6 +35,15 @@ export default {
    * run jobs, or perform some special logic.
    */
   async bootstrap({ strapi }) {
+    // FORK: allinea la 1EdTechRevocationList pubblica al database all'avvio.
+    // Senza configurazione OB3 si segnala e si prosegue (l'emissione fallirà comunque).
+    try {
+      const list = await publishRevocationList(strapi);
+      strapi.log.info(`[ob3] lista di revoca pubblicata: ${list.revokedCredentials.length} revocate`);
+    } catch (error: any) {
+      strapi.log.error(`[ob3] lista di revoca non pubblicata: ${error.message}`);
+    }
+
     // Initialize event bus (in-memory by default, Redis can be configured via EVENT_BUS_PROVIDER=redis)
     const eventBus = await createEventBus({
       provider: process.env.EVENT_BUS_PROVIDER as 'memory' | 'redis' | undefined,
@@ -81,10 +94,15 @@ export default {
     }
 
     // Seed development data (only creates data if it doesn't exist)
-    await seedDevelopmentData(strapi);
+    // FORK: le modifiche fatte dal CMS finiscono nel registro delle azioni.
+    registerCmsAudit(strapi);
+
+    // FORK deployment: seed is never executed.
 
     // Setup all permissions (public, authenticated roles)
     await setupPermissions(strapi);
+    // FORK: registrazione chiusa e reset password davvero configurati (lo store prevale su plugins.ts)
+    await enforceUsersPermissionsSettings(strapi);
 
     // Warn on every boot if the default admin credentials are still active,
     // regardless of environment (see bootstrap/default-credentials-warning.ts)
@@ -117,5 +135,20 @@ export default {
 
     setTimeout(runScheduledIssuanceCheck, 35_000);
     setInterval(runScheduledIssuanceCheck, 24 * 60 * 60 * 1000);
+
+    // FORK: archivio di processo (OB3_ARCHIVE_DIR). Recupero dei pacchetti mancanti
+    // all'avvio e ogni 6 ore: copre gli errori di scrittura e le credenziali già emesse.
+    if (archiveDir()) {
+      const runArchiveReconcile = async () => {
+        try {
+          const out = await reconcileArchive(strapi);
+          if (out.created || out.failed) strapi.log.info(`[ob3-archive] recupero: ${out.created} pacchetti creati, ${out.failed} non riusciti su ${out.checked} credenziali`);
+        } catch (err: any) {
+          strapi.log.error(`[ob3-archive] recupero non riuscito: ${err.message}`);
+        }
+      };
+      setTimeout(runArchiveReconcile, 40_000);
+      setInterval(runArchiveReconcile, 6 * 60 * 60 * 1000);
+    }
   },
 };

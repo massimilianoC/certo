@@ -5,7 +5,7 @@ export default {
       path: '/endorsements/:id/verify',
       handler: 'endorsement.verifyEndorsement',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
       },
     },
   ],

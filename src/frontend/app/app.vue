@@ -1,15 +1,16 @@
 <script setup lang="ts">
-const pageDescription = ref('Open source platform for digital credentials. Issue, verify, and share certificates using the Open Badges standard.')
-const pageTitle = ref('Certo - Digital Credential Platform')
-
+const websiteUrl = useWebsiteUrl() // FORK: indirizzo del portale a runtime
 const { locale } = useI18n()
 const branding = useBranding()
+
+const pageDescription = ref(`Servizio${branding.orgName ? ` di ${branding.orgName}` : ''} per emettere e verificare riconoscimenti digitali Open Badges 3.0.`)
+const pageTitle = ref(branding.name)
 
 // Keep <html lang="..."> in sync with the active locale — important for SEO
 // and accessibility (screen readers use this to pick the right voice)
 useHead({
-  title: 'Digital Credential Platform',
-  titleTemplate: '%s | Certo',
+  title: 'Riconoscimenti digitali',
+  titleTemplate: `%s | ${branding.name}`,
   htmlAttrs: {
     lang: computed(() => locale.value),
     style: `--brand-primary: ${branding.primaryColor}`,
@@ -19,11 +20,11 @@ useHead({
 useSeoMeta({
   description: pageDescription.value,
   ogDescription: pageDescription.value,
-  ogImage: `${WEBSITE_URL}/og-default.png`,
+  ogImage: `${websiteUrl}/og-default.png`,
   ogTitle: pageTitle.value,
-  ogUrl: WEBSITE_URL,
+  ogUrl: websiteUrl,
   twitterCard: 'summary_large_image',
-  twitterImage: `${WEBSITE_URL}/og-default.png`,
+  twitterImage: `${websiteUrl}/og-default.png`,
 })
 </script>
 

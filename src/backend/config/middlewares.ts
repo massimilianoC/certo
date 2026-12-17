@@ -1,22 +1,11 @@
 // Origins allowed in addition to the defaults below - a comma-separated list,
 // e.g. CORS_ALLOWED_ORIGINS=https://badges.example.org,https://api.badges.example.org
 // so self-hosters can deploy on their own domain without editing source.
-const DEFAULT_ALLOWED_ORIGINS = [
-  'http://localhost:3000',
-  'http://[::1]:3000',
-  'http://localhost:3001',
-  'http://localhost:3002',
-  'http://localhost:3003',
-  'http://localhost:3004',
-  'http://localhost:3005',
-  'http://localhost:1337',
-  'http://127.0.0.1:3000',
-  'http://127.0.0.1:3001',
-  'https://bold-approval-5bde4fbd5d.strapiapp.com',
-  'https://certo.netlify.app',
-  'https://certo.schroedinger-hat.org',
-  'https://certo-strapi.schroedinger-hat.org',
-];
+// FORK: in produzione nessuna origine predefinita: le origini dell'installazione
+// vanno in CORS_ALLOWED_ORIGINS. In sviluppo solo il frontend e il backend locali.
+const DEFAULT_ALLOWED_ORIGINS = process.env.NODE_ENV === 'production'
+  ? []
+  : ['http://localhost:3000', 'http://localhost:1337'];
 
 export default ({ env }) => {
   const extraAllowedOrigins = env
@@ -26,8 +15,7 @@ export default ({ env }) => {
 
   const isAllowedOrigin = (origin: string) =>
     DEFAULT_ALLOWED_ORIGINS.includes(origin) ||
-    extraAllowedOrigins.includes(origin) ||
-    /^https:\/\/deploy-preview-\d+--certo\.netlify\.app$/.test(origin);
+    extraAllowedOrigins.includes(origin);
 
   return [
     // Rewrites /api/v1/* to /api/* before anything else sees the path -
@@ -74,10 +62,27 @@ export default ({ env }) => {
         credentials: true,
       }
     },
+    // FORK: policy "solo iscritti" (src/middlewares/access-policy.ts). Dopo strapi::cors,
+    // così anche i 401/404 della policy hanno gli header CORS.
+    'global::access-policy',
     'strapi::poweredBy',
     'strapi::logger',
     'strapi::query',
-    'strapi::body',
+    // FORK: limiti espliciti (default Strapi: 200 MB per file). Sotto /api solo
+    // /api/ob3/verify accetta file (access-policy rifiuta il multipart altrove), fino a 15 MB.
+    {
+      name: 'strapi::body',
+      config: {
+        jsonLimit: '1mb',
+        formLimit: '1mb',
+        textLimit: '1mb',
+        formidable: { maxFileSize: 15 * 1024 * 1024 },
+      },
+    },
+    // FORK (F-03): cancella a fine richiesta ogni file temporaneo, qualunque sia il campo.
+    'global::upload-cleanup',
+    // FORK: registro degli accessi (login, recupero e cambio password) con esito e IP.
+    'global::auth-audit',
     'strapi::session',
     'strapi::favicon',
     'strapi::public',

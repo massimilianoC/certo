@@ -7,12 +7,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # FORK: nessuna password predefinita
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?imposta POSTGRES_PASSWORD}
       POSTGRES_DB: certo
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
-      - "5433:5432"
+      # FORK: solo loopback
+      - "127.0.0.1:5433:5432"
     networks:
       - certo-network
     healthcheck:
@@ -26,8 +28,9 @@ services:
     container_name: certo_mailhog
     restart: unless-stopped
     ports:
-      - "1025:1025"  # SMTP server
-      - "8025:8025"  # Web UI
+      # FORK: solo loopback
+      - "127.0.0.1:1025:1025"  # SMTP server
+      - "127.0.0.1:8025:8025"  # Web UI
     networks:
       - certo-network
 
@@ -49,26 +52,25 @@ services:
       DATABASE_PORT: 5432
       DATABASE_NAME: certo
       DATABASE_USERNAME: ${POSTGRES_USER:-postgres}
-      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      JWT_SECRET: ${JWT_SECRET:-your-jwt-secret}
-      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:-your-admin-jwt-secret}
-      APP_KEYS: ${APP_KEYS:-your-app-keys}
-      API_TOKEN_SALT: ${API_TOKEN_SALT:-your-api-token-salt}
-      # Used to encrypt per-issuer private signing keys at rest (see
-      # src/backend/src/utils/key-encryption.ts). Dev-only default - generate
-      # your own for production!
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-oM/e09YZzP6Pz9gNkS5Y2w==}
-      # Legacy: was the single shared signing key before per-issuer keys
-      # (issuer-key content type) were introduced. No longer read by the
-      # signing/verification code paths; kept only so old container envs
-      # referencing it don't error.
-      ED25519_PRIVATE_KEY_PKCS8: ${ED25519_PRIVATE_KEY_PKCS8:-LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1DNENBUUF3QlFZREsyVndCQ0lFSUFISG5RZ0tlSitZMFFMMlhTbTRQZUxZdUxPWVRaY3NXSDVlR3hLQ3JoUi8KLS0tLS1FTkQgUFJJVkFURSBLRVktLS0tLQo=}
+      # FORK: nessun segreto predefinito; senza valore `docker compose` si ferma.
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?imposta POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?imposta JWT_SECRET}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?imposta ADMIN_JWT_SECRET}
+      APP_KEYS: ${APP_KEYS:?imposta APP_KEYS (4 valori separati da virgola)}
+      API_TOKEN_SALT: ${API_TOKEN_SALT:?imposta API_TOKEN_SALT}
+      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT:?imposta TRANSFER_TOKEN_SALT}
+      # Cifra a riposo le chiavi private di firma per emittente (vedi
+      # src/backend/src/utils/key-encryption.ts). Va generata e conservata.
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?imposta ENCRYPTION_KEY}
+      # FORK: rimossa ED25519_PRIVATE_KEY_PKCS8 (legacy, non piu' letta dal codice;
+      # la chiave condivisa che era qui come default era pubblica).
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:1337}
     ports:
-      - "1337:1337"
+      # FORK: solo loopback
+      - "127.0.0.1:1337:1337"
     volumes:
       # Without this, uploaded media (achievement/profile images) lives only
       # in the container's writable layer and is silently lost on every

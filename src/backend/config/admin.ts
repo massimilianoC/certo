@@ -1,13 +1,14 @@
 export default ({ env }) => ({
+  url: env('ADMIN_URL', '/admin'),
   auth: {
-    secret: env('ADMIN_JWT_SECRET', 'e4350524b0633dbc71742b53209d43f0'),
+    secret: env('ADMIN_JWT_SECRET'),
   },
   apiToken: {
-    salt: env('API_TOKEN_SALT', 'c7af882fa3c9c3c18bbbc1e87cf2e842'),
+    salt: env('API_TOKEN_SALT'),
   },
   transfer: {
     token: {
-      salt: env('TRANSFER_TOKEN_SALT', 'c7af882fa3c9c3c18bbbc1e87cf2e842'),
+      salt: env('TRANSFER_TOKEN_SALT'),
     },
   },
   secrets: {

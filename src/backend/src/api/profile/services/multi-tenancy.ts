@@ -9,16 +9,12 @@ export default () => ({
   /**
    * Get all profiles accessible to a user.
    * - Profiles owned by the user (owner.id = userId)
-   * - Profiles with no owner (legacy/pre-multi-tenancy resources, accessible to all)
+   * FORK: i profili senza owner non sono più accessibili a tutti (policy "solo
+   * proprietario", docs/sicurezza-privacy.md): vanno assegnati dal CMS.
    */
   async getUserProfiles(userId: number) {
     return strapi.entityService.findMany('api::profile.profile', {
-      filters: {
-        $or: [
-          { owner: { id: userId } },
-          { owner: null },
-        ],
-      } as any,
+      filters: { owner: { id: userId } } as any,
     });
   },
 
@@ -50,13 +46,19 @@ export default () => ({
    */
   async getUserCredentials(userId: number, filters?: any) {
     const profileIds = await this.getUserProfileIds(userId);
+    // FORK: i profili destinatario nascono senza owner; contarli come "dell'utente"
+    // mostrava a ogni operatore tutte le credenziali. Per il destinatario vale
+    // solo la proprietà effettiva.
+    const ownedIds = ((await strapi.entityService.findMany('api::profile.profile', {
+      filters: { owner: { id: userId } } as any,
+    })) as any[]).map((p: any) => p.id);
 
     return strapi.entityService.findMany('api::credential.credential', {
       filters: {
         ...filters,
         $or: [
           { issuer: { id: { $in: profileIds } } },
-          { recipient: { id: { $in: profileIds } } },
+          { recipient: { id: { $in: ownedIds } } },
         ],
       } as any,
       populate: ['achievement', 'issuer', 'recipient'] as any,
@@ -68,11 +70,15 @@ export default () => ({
    * Returns true if the user owns it, or if the profile has no owner (legacy resource).
    */
   async userOwnsProfile(userId: number, profileId: number): Promise<boolean> {
-    const profile = (await strapi.entityService.findOne('api::profile.profile', profileId)) as any;
+    if (!userId || !profileId) return false; // FORK: senza id non si cerca (findOne(undefined) è ambiguo)
+    // FORK: senza populate la relazione owner non viene letta e il controllo
+    // passava sempre ("nessun proprietario" = accesso per tutti).
+    const profile = (await strapi.entityService.findOne('api::profile.profile', profileId, {
+      populate: ['owner'],
+    } as any)) as any;
     if (!profile) return false;
-    // Profiles without an owner are legacy resources — accessible to any authenticated user
-    if (!profile.owner) return true;
-    return profile.owner.id === userId;
+    // FORK: un profilo senza owner non appartiene a nessuno (prima: accessibile a tutti)
+    return !!profile.owner && profile.owner.id === userId;
   },
 
   /**
@@ -80,15 +86,18 @@ export default () => ({
    * A profile with no owner is a legacy resource accessible to any authenticated user.
    */
   async userCanAccessCredential(userId: number, credentialId: number): Promise<boolean> {
+    // FORK: populate annidato di owner (prima non veniva letto e l'accesso era sempre concesso).
     const credential = (await strapi.entityService.findOne('api::credential.credential', credentialId, {
-      populate: ['issuer', 'recipient'],
-    })) as any;
+      populate: { issuer: { populate: ['owner'] }, recipient: { populate: ['owner'] } },
+    } as any)) as any;
 
     if (!credential) return false;
 
-    // Null owner = legacy profile, accessible to all authenticated users
-    const issuerAccessible = !credential.issuer?.owner || credential.issuer.owner.id === userId;
-    const recipientAccessible = !credential.recipient?.owner || credential.recipient.owner.id === userId;
+    // FORK: emittente senza owner = nessun accesso (prima: accessibile a tutti)
+    const issuerAccessible = !!credential.issuer?.owner && credential.issuer.owner.id === userId;
+    // FORK: i profili destinatario sono creati all'emissione senza proprietario;
+    // un destinatario senza owner non deve aprire la credenziale a ogni utente.
+    const recipientAccessible = !!credential.recipient?.owner && credential.recipient.owner.id === userId;
 
     return issuerAccessible || recipientAccessible;
   },
@@ -98,14 +107,15 @@ export default () => ({
    * A creator profile with no owner is a legacy resource accessible to any authenticated user.
    */
   async userCanAccessAchievement(userId: number, achievementId: number): Promise<boolean> {
+    // FORK: populate annidato di owner (prima non veniva letto e l'accesso era sempre concesso).
     const achievement = (await strapi.entityService.findOne('api::achievement.achievement', achievementId, {
-      populate: ['creator'],
-    })) as any;
+      populate: { creator: { populate: ['owner'] } },
+    } as any)) as any;
 
     if (!achievement) return false;
 
-    // Null owner = legacy creator profile, accessible to all authenticated users
-    return !achievement.creator?.owner || achievement.creator.owner.id === userId;
+    // FORK: creatore senza owner = nessun accesso (prima: accessibile a tutti)
+    return !!achievement.creator?.owner && achievement.creator.owner.id === userId;
   },
 
   /**

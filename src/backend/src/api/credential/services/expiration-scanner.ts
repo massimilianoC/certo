@@ -88,7 +88,8 @@ export default () => ({
     const now = new Date()
     const daysLeft = Math.ceil((expirationDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
 
-    const frontendUrl = strapi.config.get('custom.frontendUrl', 'http://localhost:3000')
+    // FORK: 'custom.frontendUrl' non esiste nella configurazione: valeva sempre localhost (G-05)
+    const frontendUrl = strapi.config.get('frontend.url', 'http://localhost:3000')
 
     try {
       const notificationProvider = getNotificationProvider(strapi)

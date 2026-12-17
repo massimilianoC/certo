@@ -121,7 +121,7 @@ In a production environment, make sure to set:
 - `DATABASE_URL` - Database connection URL (for postgres/mysql)
 - `FRONTEND_URL` - URL to the frontend application (for email links)
 - `EMAIL_PROVIDER` - Email provider configuration (for sending certificate notifications)
-- `ED25519_PRIVATE_KEY_PKCS8` - Ed25519 private key in PKCS8 format (base64 encoded) for signing credentials
+- ~~`ED25519_PRIVATE_KEY_PKCS8`~~ - FORK: not used any more. Signing is Open Badges 3.0 VC-JWT RS256 with `OB3_SIGNING_KEY_FILE` (see `docs/configurazione.md`)
 
 #### Generating an Ed25519 Key Pair
 

@@ -1,201 +1,45 @@
+<!-- FORK: footer essenziale con crediti e sorgente (AGPL-3.0); identità dalla configurazione -->
 <script setup lang="ts">
-// No additional logic needed
+const branding = useBranding()
+const { t } = useI18n() // FORK: piè di pagina in italiano e inglese
+const org = { org: branding.orgName }
+// FORK: indirizzo di supporto composto solo al clic (non leggibile dai raccoglitori di email)
+const [supportUser, supportDomain] = branding.supportEmail ? branding.supportEmail.split('@') : ['', '']
+const supportLabel = supportUser ? `${supportUser} [at] ${supportDomain}` : ''
+function writeSupport() {
+  window.location.href = `mailto:${supportUser}@${supportDomain}?subject=${encodeURIComponent(`Supporto ${branding.name}`)}`
+}
 </script>
 
 <template>
-  <footer class="w-full bg-gradient-to-b from-white to-[#FFE5AE]/20 pt-16 pb-8">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 md:grid-cols-5 gap-8 mb-12">
-        <!-- Logo Column -->
-        <div class="md:col-span-2">
-          <div class="flex items-center gap-3">
-            <img src="/certo-logo-text.png" alt="Certo logo" class="h-14 w-auto">
-          </div>
-          <span class="text-sm ml-2 text-text-secondary">Open Source Certifier</span>
-          <p class="mt-4 text-text-secondary max-w-sm">
-            Create, manage and issue digital certificates with ease. Open source and built for everyone.
-          </p>
-          <div class="flex space-x-4 mt-6">
-            <a
-              href="https://github.com/schroedinger-hat/certo"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="w-8 h-8 flex items-center justify-center rounded-full bg-[#FFD700]  text-white hover:opacity-80 transition-opacity"
-              title="GitHub"
-            >
-              <div class="i-lucide-github w-4 h-4 color-[#000]" />
-            </a>
-            <a
-              href="https://discord.gg/schroedinger-hat"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="w-8 h-8 flex items-center justify-center rounded-full bg-[#FFD700] text-white hover:opacity-80 transition-opacity"
-              title="Discord"
-            >
-              <div class="i-lucide-message-circle w-4 h-4 color-[#000]" />
-            </a>
-            <a
-              href="https://twitter.com/schroedinger_hat"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="w-8 h-8 flex items-center justify-center rounded-full bg-[#FFD700] text-white hover:opacity-80 transition-opacity"
-              title="Twitter"
-            >
-              <div class="i-lucide-twitter w-4 h-4 color-[#000]" />
-            </a>
-          </div>
-        </div>
-
-        <!-- Quick Links -->
-        <div class="space-y-4">
-          <h3 class="font-bold text-lg">
-            Quick Links
-          </h3>
-          <ul class="space-y-2">
-            <li>
-              <NuxtLink
-                to="/"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                Home
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink
-                to="/dashboard"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                Dashboard
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink
-                to="/verify"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                Verify Credentials
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink
-                to="/issue"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                Issue Credentials
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink
-                to="/linkedin"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                LinkedIn Guide
-              </NuxtLink>
-            </li>
-          </ul>
-        </div>
-
-        <!-- Resources -->
-        <div class="space-y-4">
-          <h3 class="font-bold text-lg">
-            Resources
-          </h3>
-          <ul class="space-y-2">
-            <li>
-              <a
-                href="https://github.com/schroedinger-hat/certo"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                Documentation
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://github.com/schroedinger-hat/certo/blob/main/CONTRIBUTING.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                Contributing
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://github.com/schroedinger-hat/certo/issues"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                Report an Issue
-              </a>
-            </li>
-            <li>
-              <NuxtLink
-                to="/about"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                About
-              </NuxtLink>
-            </li>
-          </ul>
-        </div>
-
-        <!-- Contact -->
-        <div class="space-y-4">
-          <h3 class="font-bold text-lg">
-            Contact
-          </h3>
-          <ul class="space-y-2">
-            <li>
-              <a
-                href="mailto:info@schroedinger-hat.org"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                info@schroedinger-hat.org
-              </a>
-            </li>
-            <li>
-              <a
-                href="https://www.schroedinger-hat.org"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-text-secondary hover:text-text-primary transition-colors"
-              >
-                www.schroedinger-hat.org
-              </a>
-            </li>
-          </ul>
-        </div>
+  <footer class="border-t border-gray-200 bg-white py-10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+      <div class="flex flex-wrap items-center gap-4">
+        <component :is="branding.orgUrl ? 'a' : 'span'" :href="branding.orgUrl || undefined" class="inline-flex items-center rounded-lg bg-[#111] p-3" :aria-label="branding.orgName ? t('pub.footer.siteOf', org) : undefined">
+          <img :src="branding.logoUrl" :alt="branding.orgName || branding.name" class="h-10 w-auto">
+        </component>
+        <p class="text-lg font-semibold">
+          {{ branding.name }}
+        </p>
       </div>
-
-      <!-- Copyright -->
-      <div class="text-center text-text-secondary pt-8 border-t border-gray-200">
-        <div class="flex flex-col md:flex-row justify-between items-center gap-4">
-          <p>Certo © {{ new Date().getFullYear() }}. Made with ❤️ by Schrödinger Hat. All rights reserved.</p>
-          <div class="flex space-x-6">
-            <a
-              href="/privacy-policy"
-              class="text-sm text-text-secondary hover:text-text-primary transition-colors"
-            >
-              Privacy Policy
-            </a>
-            <a
-              href="/terms-and-conditions"
-              class="text-sm text-text-secondary hover:text-text-primary transition-colors"
-            >
-              Terms and Conditions
-            </a>
-            <a
-              href="/linkedin"
-              class="text-sm text-text-secondary hover:text-text-primary transition-colors"
-            >
-              LinkedIn Guide
-            </a>
-          </div>
-        </div>
-      </div>
+      <p>{{ branding.orgName ? t('pub.footer.taglineOrg', org) : t('pub.footer.tagline') }}</p>
+      <nav class="flex flex-wrap gap-5 text-sm" :aria-label="t('pub.footer.links')">
+        <NuxtLink to="/verify">
+          {{ t('pub.verify') }}
+        </NuxtLink>
+        <a v-if="branding.orgUrl" :href="branding.orgUrl">{{ branding.orgName ? t('pub.footer.backToSiteOrg', org) : t('pub.footer.backToSite') }}</a>
+        <a v-if="supportLabel" href="#" @click.prevent="writeSupport">{{ t('pub.footer.support') }}: {{ supportLabel }}</a>
+        <NuxtLink v-if="branding.privacyUrl" :to="branding.privacyUrl">
+          {{ t('pub.footer.privacy') }}
+        </NuxtLink>
+        <NuxtLink to="/crediti">
+          {{ t('pub.footer.credits') }}
+        </NuxtLink>
+      </nav>
+      <p class="text-xs text-gray-600">
+        {{ t('pub.footer.softwareBefore') }} <a class="underline" href="https://github.com/Schroedinger-Hat/certo" rel="noopener noreferrer">CERTo</a> {{ t('pub.footer.softwareAfter') }}
+        <a class="underline" :href="branding.sourceUrl" download>{{ t('pub.footer.source') }}</a>.
+      </p>
     </div>
   </footer>
 </template>

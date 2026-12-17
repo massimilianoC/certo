@@ -5,7 +5,7 @@ export default {
       path: '/credentials/:credentialId/status',
       handler: 'revocation-list.checkStatus',
       config: {
-        auth: false,
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
       },
     },
   ],

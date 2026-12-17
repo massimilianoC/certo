@@ -19,6 +19,8 @@
  * any personal identifier fields in the metadata are scrubbed.
  */
 
+import { redactAuditLog } from '../../audit-log-entry/content-types/audit-log-entry/lifecycles' // FORK: registro immutabile
+
 export default ({ strapi }) => ({
   /**
    * Delete a user's profile and all associated data per the GDPR cascade.
@@ -75,6 +77,13 @@ export default ({ strapi }) => ({
       await strapi.entityService.update('api::credential.credential', credential.id, {
         data: {
           recipient: null,
+          // FORK: via anche i dati personali copiati sulla credenziale all'emissione
+          recipientEmail: null,
+          recipientGivenName: null,
+          recipientFamilyName: null,
+          recipientIdType: null,
+          recipientIdNumber: null,
+          recipientIdCountry: null,
         },
       })
       summary.credentialsReceivedDetached++
@@ -120,7 +129,8 @@ export default ({ strapi }) => ({
 
     for (const entry of entries) {
       const metadata = entry.metadata || {}
-      await strapi.db.query('api::audit-log-entry.audit-log-entry').update({
+      // FORK: il registro è immutabile; qui si oscurano solo i dati personali nei metadati
+      await redactAuditLog(() => strapi.db.query('api::audit-log-entry.audit-log-entry').update({
         where: { id: entry.id },
         data: {
           metadata: {
@@ -130,9 +140,10 @@ export default ({ strapi }) => ({
             ...(metadata.recipientName ? { recipientName: '[REDACTED]' } : {}),
             ...(metadata.email ? { email: '[REDACTED]' } : {}),
             ...(metadata.actorEmail ? { actorEmail: '[REDACTED]' } : {}),
+            ...(metadata.identifier ? { identifier: '[REDACTED]' } : {}),
           },
         },
-      })
+      }))
     }
   },
 })

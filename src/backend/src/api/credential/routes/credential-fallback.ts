@@ -11,7 +11,7 @@ export default {
       path: '/api/credentials',
       handler: 'credential.find',
       config: {
-        auth: false
+        auth: { strategies: ['users-permissions'] }, // FORK: era auth: false (policy "solo iscritti")
       }
     }
   ]

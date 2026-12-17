@@ -4,6 +4,7 @@
 
 import { errors } from '@strapi/utils';
 import { credentialsVerifiedTotal } from '../../../monitoring/metrics';
+import { verifyStoredOb3 } from '../../../openbadges/ob3/runtime'; // FORK: verifica del JWT salvato
 const { ApplicationError } = errors;
 
 // Define interface for credential with all required properties
@@ -113,7 +114,7 @@ export default {
       return {
         verified: false,
         checks: [
-          { check: 'not_revoked', result: 'error', message: credential.revocationReason || 'Credential has been revoked' }
+          { check: 'not_revoked', result: 'error', message: credential.revocationReason ? `Revocata dall'emittente. Motivo: ${credential.revocationReason}` : 'Revocata dall\'emittente' } // FORK: italiano
         ],
         credential: serializedCredential,
         rawCredential: credential
@@ -126,7 +127,7 @@ export default {
       return {
         verified: false,
         checks: [
-          { check: 'not_expired', result: 'error', message: 'Credential has expired' }
+          { check: 'not_expired', result: 'error', message: 'Scaduta' } // FORK: italiano
         ],
         credential: serializedCredential,
         rawCredential: credential
@@ -149,7 +150,7 @@ export default {
         return {
           verified: false,
           checks: [
-            { check: 'not_revoked', result: 'error', message: 'Credential is marked revoked in the issuer\'s status list' }
+            { check: 'not_revoked', result: 'error', message: 'Revocata nella lista di stato dell\'emittente' } // FORK: italiano
           ],
           credential: serializedCredential,
           rawCredential: credential
@@ -159,10 +160,20 @@ export default {
 
     // Verify proof(s)
     let proofResult: { valid: boolean; message?: string | null } = { valid: true, message: null };
-    if (credential.proof && credential.proof.length > 0) {
-      proofResult = await this.verifyProof(credential);
+    if ((credential as any).ob3Jwt) {
+      // FORK: verifica il JWT salvato (firma RS256 con la chiave dell'emittente
+      // configurato e impronta registrata all'emissione), non il vecchio proof.
+      const ob3 = await verifyStoredOb3((credential as any).ob3Jwt, (credential as any).ob3Sha256);
+      proofResult = ob3.valid
+        ? { valid: true, message: null }
+        : { valid: false, message: `Firma OB3 non valida: ${ob3.reason}` };
+    } else if (credential.proof && credential.proof.length > 0) {
+      // FORK: il proof originale CERTo firma un record interno con una chiave del
+      // profilo scelta da chi crea la riga: non dimostra nulla a terzi e si poteva
+      // falsificare via API. Solo le credenziali firmate OB3 risultano verificate.
+      proofResult = { valid: false, message: 'Credenziale senza firma Open Badges 3.0 (formato non verificabile)' };
     } else {
-      proofResult = { valid: false, message: 'No proof found on credential' };
+      proofResult = { valid: false, message: 'Credenziale senza firma' }; // FORK: italiano
     }
 
     if (!proofResult.valid) {
@@ -170,7 +181,7 @@ export default {
       return {
         verified: false,
         checks: [
-          { check: 'proof', result: 'error', message: proofResult.message || 'Invalid credential proof' }
+          { check: 'proof', result: 'error', message: proofResult.message || 'Firma non valida' } // FORK: italiano
         ],
         credential: serializedCredential,
         rawCredential: credential

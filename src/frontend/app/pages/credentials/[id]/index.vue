@@ -6,10 +6,14 @@ import type {
 } from '~/types/openbadges'
 import QRCode from 'qrcode'
 import { apiClient } from '~/api/api-client'
+const websiteUrl = useWebsiteUrl() // FORK: indirizzo del portale a runtime
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+// FORK: pagina pubblica in italiano e inglese; date nel fuso dell'emittente
+const vlang = computed<'it' | 'en'>(() => locale.value === 'en' ? 'en' : 'it')
 const route = useRoute()
 const config = useRuntimeConfig()
+const brandName = useBranding().name
 
 // ============================================================================
 // 1. ROUTE PARAMS & STATIC URLs
@@ -19,8 +23,10 @@ const credentialId = rawId
   ? decodeURIComponent(Array.isArray(rawId) ? rawId[0] : rawId)
   : ''
 
-const shareableUrl = `${WEBSITE_URL}/credentials/${encodeURIComponent(credentialId)}`
-const ogImageUrl = `${WEBSITE_URL}/.netlify/functions/og-credential?id=${encodeURIComponent(credentialId)}`
+const shareableUrl = `${websiteUrl}/credentials/${encodeURIComponent(credentialId)}`
+// FORK: anteprima per la condivisione = badge PNG del kit (prima: funzione Netlify upstream inesistente)
+// FORK (v7.1): anteprima pulita, senza la credenziale incorporata (preview.png)
+const ogImageUrl = `${websiteUrl}/api/ob3/credentials/${encodeURIComponent(credentialId)}/preview.png`
 
 // ============================================================================
 // 2. DATA FETCHING
@@ -29,14 +35,16 @@ const ogImageUrl = `${WEBSITE_URL}/.netlify/functions/og-credential?id=${encodeU
 // In local dev: set NUXT_PUBLIC_API_URL to your backend (e.g., http://127.0.0.1:1337)
 // In production: set to your production API URL
 
-const apiUrl = config.public.apiUrl || ''
+// FORK: lato server (SSR) si chiama il backend sull'indirizzo interno, se configurato
+// (NUXT_API_URL_SERVER): niente giro dal proxy pubblico e rate limit per visitatore intatto.
+const apiUrl = (import.meta.server ? (config.apiUrlServer as string) : '') || config.public.apiUrl || ''
 
 // useAsyncData fetches on server (SSR) and hydrates on client
 // We catch errors to prevent page crash, but data will be null if fetch fails
 const { data: verificationData, error: fetchError, status, refresh } = await useAsyncData<VerificationResult | null>(
   `credential-${credentialId}`,
   async () => {
-    if (!credentialId) return null
+    if (!credentialId) { return null }
 
     const url = `${apiUrl}/api/credentials/${encodeURIComponent(credentialId)}/verify`
     console.log(`[${import.meta.server ? 'SSR' : 'Client'}] Fetching: ${url}`)
@@ -54,8 +62,8 @@ const { data: verificationData, error: fetchError, status, refresh } = await use
   },
   {
     // Nuxt 3.10+ options
-    server: true,   // Fetch on server for SSR
-    lazy: false,    // Block render until fetch completes (needed for SEO)
+    server: true, // Fetch on server for SSR
+    lazy: false, // Block render until fetch completes (needed for SEO)
     default: () => null,
   }
 )
@@ -91,16 +99,16 @@ onMounted(async () => {
 // ============================================================================
 const credential = computed<AchievementCredential | null>(() => {
   const data = verificationData.value
-  if (!data) return null
+  if (!data) { return null }
   return data.credential || data.rawCredential as AchievementCredential || null
 })
 
 const verificationResult = computed(() => verificationData.value)
 const loading = computed(() => status.value === 'pending')
 const error = computed(() => {
-  if (fetchError.value) return fetchError.value.message
+  if (fetchError.value) { return fetchError.value.message }
   if (status.value === 'error' && !verificationData.value && credentialId) {
-    return 'Failed to verify or fetch credential details'
+    return t('pub.cred.fetchFailed')
   }
   return null
 })
@@ -124,7 +132,7 @@ function getCredentialDescription(): string {
 
 function getIssuerName(): string {
   const cred = verificationData.value?.credential || verificationData.value?.rawCredential
-  return cred?.issuer?.name || 'Certo'
+  return cred?.issuer?.name || brandName
 }
 
 function getRecipientName(): string {
@@ -134,67 +142,65 @@ function getRecipientName(): string {
 // SEO with getter functions (Nuxt 3 documented pattern)
 useSeoMeta({
   // Title
-  title: () => {
-    const name = getCredentialName()
-    return name ? `${name} | Certo` : 'Credential Details | Certo'
-  },
+  // FORK: il nome del servizio lo aggiunge titleTemplate (app.vue): prima compariva due volte
+  title: () => getCredentialName() || t('pub.cred.title'),
 
   // Description
   description: () => {
     const desc = getCredentialDescription()
-    if (desc) return desc
+    if (desc) { return desc }
 
     const name = getCredentialName()
     if (name) {
       const issuer = getIssuerName()
       const recipient = getRecipientName()
       return recipient
-        ? `View and verify "${name}" awarded to ${recipient}, issued by ${issuer} via Certo.`
-        : `View and verify "${name}" issued by ${issuer} via Certo.`
+        ? t('pub.cred.seoAwarded', { name, recipient, issuer, brand: brandName })
+        : t('pub.cred.seoIssued', { name, issuer, brand: brandName })
     }
-    return 'View and verify this digital credential issued via Certo.'
+    return t('pub.cred.seoGeneric', { brand: brandName })
   },
 
   // Open Graph
   ogType: 'website',
-  ogSiteName: 'Certo',
+  ogSiteName: brandName,
   ogUrl: shareableUrl,
   ogTitle: () => {
     const name = getCredentialName()
-    return name ? `${name} | Certo` : 'Credential Details | Certo'
+    return name ? `${name} | ${brandName}` : `${t('pub.cred.title')} | ${brandName}`
   },
   ogDescription: () => {
     const desc = getCredentialDescription()
-    if (desc) return desc
+    if (desc) { return desc }
     const name = getCredentialName()
-    if (name) return `View and verify "${name}" issued by ${getIssuerName()} via Certo.`
-    return 'View and verify this digital credential issued via Certo.'
+    if (name) { return t('pub.cred.seoIssued', { name, issuer: getIssuerName(), brand: brandName }) }
+    return t('pub.cred.seoGeneric', { brand: brandName })
   },
   ogImage: ogImageUrl,
-  ogImageWidth: 1200,
-  ogImageHeight: 630,
+  ogImageWidth: 600,
+  ogImageHeight: 600,
   ogImageAlt: () => {
     const name = getCredentialName()
-    return name ? `${name} - verified credential` : 'Certo credential'
+    return name ? t('pub.cred.ogAlt', { name }) : `${t('pub.cred.title')} ${brandName}`
   },
 
   // Twitter
-  twitterCard: 'summary_large_image',
+  twitterCard: 'summary', // FORK: immagine quadrata del badge
   twitterTitle: () => {
     const name = getCredentialName()
-    return name ? `${name} | Certo` : 'Credential Details | Certo'
+    return name ? `${name} | ${brandName}` : `${t('pub.cred.title')} | ${brandName}`
   },
   twitterDescription: () => {
     const desc = getCredentialDescription()
-    if (desc) return desc
+    if (desc) { return desc }
     const name = getCredentialName()
-    if (name) return `View and verify "${name}" issued by ${getIssuerName()} via Certo.`
-    return 'View and verify this digital credential issued via Certo.'
+    if (name) { return t('pub.cred.seoIssued', { name, issuer: getIssuerName(), brand: brandName }) }
+    return t('pub.cred.seoGeneric', { brand: brandName })
   },
   twitterImage: ogImageUrl,
   twitterImageAlt: () => {
     const name = getCredentialName()
-    return name ? `${name} - verified credential` : 'Certo credential'
+    return name ? t('pub.cred.ogAlt', { name }) : `${t('pub.cred.title')} ${brandName}`
   },
 
   // Author
@@ -210,7 +216,7 @@ useHead({
       type: 'application/ld+json',
       innerHTML: () => {
         const cred = verificationData.value?.credential ?? verificationData.value?.rawCredential
-        if (!cred) return JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebPage' })
+        if (!cred) { return JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebPage' }) }
         return JSON.stringify({
           '@context': 'https://schema.org',
           '@type': 'EducationalOccupationalCredential',
@@ -219,20 +225,22 @@ useHead({
           'description': cred.description ?? '',
           'url': shareableUrl,
           'credentialCategory': 'badge',
-          'dateCreated': cred.issuanceDate ?? undefined,
-          'expires': cred.expirationDate ?? undefined,
-          'recognizedBy': cred.issuer ? {
-            '@type': 'Organization',
-            'name': typeof cred.issuer === 'string' ? cred.issuer : cred.issuer.name ?? '',
-            'url': typeof cred.issuer === 'object' ? cred.issuer.url ?? undefined : undefined,
-          } : undefined,
+          'dateCreated': cred.issuanceDate ?? cred.validFrom ?? undefined, // FORK: OB3 usa validFrom
+          'expires': cred.expirationDate ?? cred.validUntil ?? undefined,
+          'recognizedBy': cred.issuer
+            ? {
+                '@type': 'Organization',
+                'name': typeof cred.issuer === 'string' ? cred.issuer : cred.issuer.name ?? '',
+                'url': typeof cred.issuer === 'object' ? cred.issuer.url ?? undefined : undefined,
+              }
+            : undefined,
           'image': verificationData.value?.rawCredential?.achievement?.image?.url ?? undefined,
           // Open Badges 3.0 extension
           'identifier': credentialId,
           'publisher': {
             '@type': 'Organization',
-            'name': 'Certo',
-            'url': WEBSITE_URL,
+            'name': brandName,
+            'url': websiteUrl,
           },
         })
       },
@@ -262,27 +270,29 @@ const imageLoadError = ref(false)
 
 // Format dates with proper localization
 const formattedIssuanceDate = computed(() => {
-  const date = credential.value?.issuanceDate
-  if (!date) return 'Unknown'
+  const date = credential.value?.issuanceDate || credential.value?.validFrom // FORK: OB3 usa validFrom
+  if (!date) { return t('pub.cred.notStated') }
   return formatDate(date)
 })
 
 const formattedExpirationDate = computed(() => {
-  const date = credential.value?.expirationDate
-  if (!date) return 'No expiration'
+  const date = credential.value?.expirationDate || credential.value?.validUntil // FORK: OB3 usa validUntil
+  if (!date) { return t('pub.cred.noExpiry') }
   return formatDate(date)
 })
 
 // Get all possible image URLs for display
 const imageUrlOptions = computed(() => {
-  if (!credential.value) return []
+  if (!credential.value) { return [] }
 
   const cred = credential.value
   const rawCred = verificationData.value?.rawCredential
 
   const options = [
-    // Option 1: Direct certificate endpoint URL
-    apiClient.getCertificateUrl(cred.id),
+    // FORK: Option 1 = badge PNG del kit (con la credenziale incorporata). Prima era
+    // l'immagine SVG "certificato" di CERTo, che richiama immagini esterne non
+    // caricabili dentro <img> (immagine rotta).
+    `${config.public.apiUrl}/api/ob3/credentials/${encodeURIComponent(typeof cred.id === 'string' && cred.id ? cred.id : credentialId)}/preview.png`,
 
     // Option 2: Raw credential achievement image URL (Strapi format)
     rawCred?.achievement?.image?.url,
@@ -306,7 +316,7 @@ const imageUrlOptions = computed(() => {
 
 // Get the current image URL based on the current index
 const displayImageUrl = computed(() => {
-  if (imageUrlOptions.value.length === 0) return null
+  if (imageUrlOptions.value.length === 0) { return null }
   return imageUrlOptions.value[currentImageIndex.value]
 })
 
@@ -321,16 +331,18 @@ function handleImageError() {
 }
 
 function formatDate(dateString: string) {
-  if (!dateString) return 'Unknown'
+  if (!dateString) { return t('pub.cred.notStated') }
 
   try {
     const date = new Date(dateString)
-    return new Intl.DateTimeFormat(undefined, {
+    // FORK: formato della lingua scelta e fuso di Roma, uguale sul server e nel browser
+    return new Intl.DateTimeFormat(vlang.value === 'en' ? 'en-GB' : 'it-IT', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      timeZone: 'Europe/Rome',
       timeZoneName: 'short'
     }).format(date)
   }
@@ -344,8 +356,8 @@ async function shareCredential() {
   try {
     if (navigator.share) {
       await navigator.share({
-        title: credential.value?.name || 'Credential',
-        text: `View my credential: ${credential.value?.name}`,
+        title: credential.value?.name || t('pub.cred.title'),
+        text: t('pub.cred.shareText', { name: credential.value?.name || '' }),
         url: shareableUrl
       })
     }
@@ -358,54 +370,65 @@ async function shareCredential() {
   }
 }
 
-async function downloadCredential() {
-  const imageUrl = displayImageUrl.value
-  if (!imageUrl) return
-
+// ============================================================================
+// FORK: DOWNLOAD KIT - generato e firmato dal server (PDF/A-3, PNG baked, JWT, ZIP)
+// ============================================================================
+// FORK: dettagli riservati all'operatore proprietario (email del destinatario, esito invio)
+const operatorInfo = ref<any>(null)
+onMounted(async () => {
+  const authStore = useAuthStore()
+  if (!authStore.isAuthenticated) {
+    return
+  }
   try {
-    const response = await fetch(imageUrl)
-    const blob = await response.blob()
-    const downloadUrl = window.URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = downloadUrl
-    a.download = `${credential.value?.name || 'credential'}.png`
-    document.body.appendChild(a)
-    a.click()
-    window.URL.revokeObjectURL(downloadUrl)
-    document.body.removeChild(a)
+    operatorInfo.value = await apiClient.get<any>(`/api/ob3/credentials/${encodeURIComponent(credentialId)}/operator`)
   }
-  catch (err) {
-    console.error('Error downloading credential:', err)
+  catch {
+    operatorInfo.value = null // non proprietario o non autenticato: nessun dettaglio
   }
+})
+const EMAIL_STATUS: Record<string, string> = { 'sent': 'inviata', 'failed': 'NON inviata', 'pending': 'in corso', 'no-email': 'nessuna email' }
+function formatDateTime(value?: string | null) {
+  return value ? new Intl.DateTimeFormat('it-IT', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Rome' }).format(new Date(value)) : '-'
 }
 
-function getLinkedInAddToProfileUrl() {
-  if (!credential.value) return '#'
+const kitAllowed = computed(() => useAuthStore().isAuthenticated)
+const kitBusy = ref<'pdf' | 'zip' | 'badge' | null>(null)
+const kitMessage = ref('')
+const KIT_FILE = { pdf: 'attestato.pdf', zip: 'kit.zip', badge: 'badge.png' } as const
+const { downloadKitFile } = useKitDownload()
 
-  const cert = credential.value
-  const params = new URLSearchParams({
-    startTask: 'CERTIFICATION_NAME',
-    name: cert.name || cert.title || '',
-    organizationId: '53115782',
-    issueYear: cert.issuanceDate ? new Date(cert.issuanceDate).getFullYear().toString() : '',
-    issueMonth: cert.issuanceDate ? (new Date(cert.issuanceDate).getMonth() + 1).toString() : '',
-    certId: cert.id,
-    certUrl: shareableUrl
-  })
-  return `https://www.linkedin.com/profile/add?${params.toString()}`
+async function runKit(kind: 'pdf' | 'zip' | 'badge') {
+  if (!credential.value || kitBusy.value) {
+    return
+  }
+  kitBusy.value = kind
+  kitMessage.value = ''
+  try {
+    const cred = credential.value
+    const id = typeof cred.id === 'string' && cred.id ? cred.id : credentialId
+    await downloadKitFile(id, KIT_FILE[kind])
+  }
+  catch (err: any) {
+    console.error('Credential kit error:', err)
+    kitMessage.value = `Download non riuscito: ${err?.message || 'errore sconosciuto'}`
+  }
+  finally {
+    kitBusy.value = null
+  }
 }
 
 // ============================================================================
 // EXPIRATION & RENEWAL
 // ============================================================================
 const isExpired = computed(() => {
-  const d = credential.value?.expirationDate
+  const d = credential.value?.expirationDate || credential.value?.validUntil
   return d ? new Date(d) < new Date() : false
 })
 
 const daysUntilExpiry = computed(() => {
-  const d = credential.value?.expirationDate
-  if (!d) return null
+  const d = credential.value?.expirationDate || credential.value?.validUntil
+  if (!d) { return null }
   const diff = new Date(d).getTime() - Date.now()
   return Math.ceil(diff / (1000 * 60 * 60 * 24))
 })
@@ -420,19 +443,19 @@ const renewalError = ref('')
 const renewalNewExpiry = ref('')
 
 async function submitRenewal() {
-  if (!renewalNewExpiry.value) return
+  if (!renewalNewExpiry.value) { return }
   renewalState.value = 'loading'
   renewalError.value = ''
   try {
     const numericId = verificationData.value?.rawCredential?.id
-    if (!numericId) throw new Error('Credential ID not available')
+    if (!numericId) { throw new Error('Credential ID not available') }
     await apiClient.renewCredential(numericId, renewalNewExpiry.value)
     renewalState.value = 'success'
     await refreshCredentialDetails()
   }
   catch (err: any) {
     renewalState.value = 'error'
-    renewalError.value = err?.data?.error?.message || err?.message || 'Renewal failed'
+    renewalError.value = err?.data?.error?.message || err?.message || t('pub.cred.renewFailed')
   }
 }
 </script>
@@ -483,7 +506,7 @@ async function submitRenewal() {
       <div class="text-center">
         <div class="i-lucide-x-circle w-16 h-16 mx-auto text-red-500 mb-4" />
         <h2 class="text-2xl font-semibold mb-3">
-          Error Loading Credential
+          {{ t('pub.cred.errorTitle') }}
         </h2>
         <p class="text-gray-600 mb-6">
           {{ error }}
@@ -493,25 +516,107 @@ async function submitRenewal() {
           @click="refreshCredentialDetails"
         >
           <div class="i-lucide-refresh-cw mr-2" />
-          Try Again
+          {{ t('pub.cred.tryAgain') }}
         </button>
       </div>
     </div>
 
     <!-- Credential Details -->
     <div v-else-if="credential" class="max-w-4xl mx-auto">
-      <!-- LinkedIn Add to Profile Button at the Top -->
-      <div class="flex flex-wrap gap-4 mb-6">
-        <a
-          :href="getLinkedInAddToProfileUrl()"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-2 px-3 py-1.5 bg-[#0077b5] text-white rounded hover:bg-[#005983] transition-colors text-sm font-medium"
-          aria-label="Add this certificate to your LinkedIn profile"
-        >
-          <img src="https://download.linkedin.com/desktop/add2profile/buttons/en_US.png" alt="LinkedIn Add to Profile" class="h-5 w-auto">
-          Add to LinkedIn
-        </a>
+      <!-- FORK: dettagli per l'operatore (visibili solo al proprietario dell'emittente) -->
+      <div v-if="operatorInfo" class="mb-6 p-5 rounded-2xl bg-amber-50/80 border border-amber-200 shadow-sm">
+        <h2 class="font-semibold mb-3">
+          Dettagli per l'operatore
+        </h2>
+        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+          <div>
+            <dt class="text-text-secondary">
+              Destinatario
+            </dt><dd>{{ operatorInfo.recipientName || '-' }}</dd>
+          </div>
+          <div>
+            <dt class="text-text-secondary">
+              Email del destinatario
+            </dt><dd>{{ operatorInfo.recipientEmail || '-' }}</dd>
+          </div>
+          <div>
+            <dt class="text-text-secondary">
+              Email di emissione
+            </dt>
+            <dd :class="operatorInfo.emailStatus === 'failed' ? 'text-red-700 font-medium' : ''">
+              {{ EMAIL_STATUS[operatorInfo.emailStatus] || 'non registrato (emessa prima di questa versione)' }}
+              <span v-if="operatorInfo.emailSentAt"> · {{ formatDateTime(operatorInfo.emailSentAt) }}</span>
+            </dd>
+          </div>
+          <div>
+            <dt class="text-text-secondary">
+              Emessa il
+            </dt><dd>{{ formatDateTime(operatorInfo.issuanceDate) }}</dd>
+          </div>
+          <div v-if="operatorInfo.emailError" class="sm:col-span-2">
+            <dt class="text-text-secondary">
+              Errore di invio
+            </dt><dd class="text-red-700">
+              {{ operatorInfo.emailError }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-text-secondary">
+              Stato
+            </dt><dd>{{ operatorInfo.revoked ? `Revocata${operatorInfo.revocationReason ? ` (${operatorInfo.revocationReason})` : ''}` : 'Attiva' }}</dd>
+          </div>
+          <div>
+            <dt class="text-text-secondary">
+              Firma OB3
+            </dt><dd>{{ operatorInfo.signed ? 'presente' : 'assente (credenziale precedente)' }}</dd>
+          </div>
+          <div class="sm:col-span-2">
+            <dt class="text-text-secondary">
+              Impronta SHA-256 del JWT
+            </dt><dd class="font-mono text-xs break-all">
+              {{ operatorInfo.sha256 || '-' }}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      <!-- FORK: download kit, solo per gli operatori (v7.1); il destinatario lo ha ricevuto per email -->
+      <p v-if="!kitAllowed" class="mb-6 text-sm text-text-secondary">
+        {{ t('pub.cred.kitByEmail') }}
+        <a class="underline" href="https://verifybadge.org" rel="noopener noreferrer" target="_blank">verifybadge.org</a>.
+      </p>
+      <div v-else class="mb-6 p-5 rounded-2xl bg-white/80 border border-gray-200 shadow-md">
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            class="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[var(--brand-primary)] text-text-primary font-semibold hover:opacity-90 disabled:opacity-50"
+            :disabled="!!kitBusy"
+            @click="runKit('pdf')"
+          >
+            <div class="w-5 h-5" :class="kitBusy === 'pdf' ? 'i-lucide-loader-2 animate-spin' : 'i-lucide-file-down'" />
+            Scarica il tuo attestato (PDF)
+          </button>
+          <button
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gray-300 font-medium hover:border-[var(--brand-primary)] disabled:opacity-50"
+            :disabled="!!kitBusy"
+            @click="runKit('zip')"
+          >
+            <div class="w-4 h-4" :class="kitBusy === 'zip' ? 'i-lucide-loader-2 animate-spin' : 'i-lucide-package'" />
+            Scarica kit completo (ZIP)
+          </button>
+          <button
+            class="text-sm underline text-text-secondary hover:text-text-primary disabled:opacity-50"
+            :disabled="!!kitBusy"
+            @click="runKit('badge')"
+          >
+            Solo badge PNG con credenziale incorporata
+          </button>
+        </div>
+        <p class="mt-2 text-sm text-text-secondary">
+          L'attestato è un PDF/A-3 firmato dall'emittente, con QR di verifica e la credenziale firmata allegata. Il kit ZIP contiene anche badge.png e credential.jwt, da caricare sul validatore ufficiale 1EdTech (verifybadge.org) per la controprova.
+        </p>
+        <p v-if="kitMessage" class="mt-2 text-sm text-amber-700" role="status">
+          {{ kitMessage }}
+        </p>
       </div>
 
       <!-- Expiration / Renewal Banner -->
@@ -532,10 +637,10 @@ async function submitRenewal() {
           </div>
           <div class="flex-1">
             <h3 class="font-semibold mb-1" :class="isExpired ? 'text-red-700' : 'text-amber-700'">
-              {{ isExpired ? 'This credential has expired' : `Expires in ${daysUntilExpiry} day${daysUntilExpiry === 1 ? '' : 's'}` }}
+              {{ isExpired ? t('pub.cred.expired') : daysUntilExpiry === 1 ? t('pub.cred.expiresInOne') : t('pub.cred.expiresIn', { days: String(daysUntilExpiry) }) }}
             </h3>
             <p class="text-sm" :class="isExpired ? 'text-red-600' : 'text-amber-600'">
-              {{ isExpired ? 'This credential is no longer valid. Contact the issuer to renew it.' : 'Consider asking the issuer to renew this credential soon.' }}
+              {{ isExpired ? t('pub.cred.expiredText') : t('pub.cred.expiringText') }}
             </p>
 
             <!-- Renewal form (issuer only - shown when logged in) -->
@@ -546,10 +651,10 @@ async function submitRenewal() {
                 :class="isExpired ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-amber-500 hover:bg-amber-600 text-white'"
                 @click="renewalState = 'picking'"
               >
-                Renew Credential
+                {{ t('pub.cred.renew') }}
               </button>
               <div v-else class="flex flex-wrap items-center gap-2 mt-2">
-                <label class="text-sm font-medium text-gray-700">New expiration date:</label>
+                <label class="text-sm font-medium text-gray-700">{{ t('pub.cred.newExpiry') }}</label>
                 <input
                   v-model="renewalNewExpiry"
                   type="date"
@@ -561,21 +666,21 @@ async function submitRenewal() {
                   :disabled="!renewalNewExpiry"
                   @click="submitRenewal"
                 >
-                  Confirm
+                  {{ t('pub.cred.confirm') }}
                 </button>
                 <button
                   class="text-sm text-gray-500 hover:text-gray-700"
                   @click="renewalState = 'idle'"
                 >
-                  Cancel
+                  {{ t('pub.cred.cancel') }}
                 </button>
               </div>
             </div>
             <div v-else-if="renewalState === 'loading'" class="mt-3 flex items-center gap-2 text-sm text-gray-600">
-              <div class="i-lucide-loader-2 w-4 h-4 animate-spin" /> Renewing…
+              <div class="i-lucide-loader-2 w-4 h-4 animate-spin" /> {{ t('pub.cred.renewing') }}
             </div>
             <div v-else-if="renewalState === 'success'" class="mt-3 text-sm text-green-700 font-medium">
-              ✓ Credential renewed successfully.
+              {{ t('pub.cred.renewed') }}
             </div>
             <div v-else-if="renewalState === 'error'" class="mt-3 text-sm text-red-700">
               ✗ {{ renewalError }}
@@ -615,13 +720,13 @@ async function submitRenewal() {
                 {{ verificationResult?.verified ? t('credential.verificationSuccess') : t('credential.verificationFailed') }}
               </h3>
               <p class="text-gray-600">
-                {{ verificationResult?.error || 'All verification checks passed successfully.' }}
+                {{ verificationSummary(verificationResult?.verified, verificationResult?.checks, verificationResult?.error, vlang) }}
               </p>
             </div>
           </div>
           <button
             class="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-            title="Refresh verification"
+            :title="t('pub.cred.refresh')"
             @click="refreshCredentialDetails"
           >
             <div class="i-lucide-refresh-cw w-5 h-5" />
@@ -631,7 +736,7 @@ async function submitRenewal() {
         <!-- Verification Checks -->
         <div v-if="verificationResult?.checks?.length" class="mt-6">
           <h4 class="font-medium mb-4 text-gray-700">
-            Verification Checks
+            {{ t('pub.cred.checks') }}
           </h4>
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div
@@ -688,30 +793,18 @@ async function submitRenewal() {
                         'bg-red-100 text-red-700': check.result === 'error',
                       }"
                     >
-                      {{ check.result === 'success' ? 'Passed' : check.result === 'warning' ? 'Warning' : 'Failed' }}
+                      {{ resultLabel(check, vlang) }}
                     </span>
                   </div>
 
                   <!-- Check name with friendly label -->
                   <div class="font-semibold text-gray-800">
-                    {{
-                      check.check === 'not_revoked' ? t('credential.checks.not_revoked') :
-                      check.check === 'not_expired' ? t('credential.checks.not_expired') :
-                      check.check === 'proof' ? 'Valid Signature' :
-                      check.check.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
-                    }}
+                    {{ checkLabel(check, vlang) }}
                   </div>
 
                   <!-- Description based on check type and result -->
                   <p class="mt-1 text-xs text-gray-500">
-                    {{
-                      check.result === 'error' || check.result === 'warning'
-                        ? (check.message || 'Verification check failed')
-                        : check.check === 'not_revoked' ? 'This credential has not been revoked by the issuer'
-                        : check.check === 'not_expired' ? 'This credential is within its validity period'
-                        : check.check === 'proof' ? 'Cryptographic signature verified successfully'
-                        : 'Verification check completed'
-                    }}
+                    {{ checkText(check, vlang) }}
                   </p>
                 </div>
               </div>
@@ -729,21 +822,15 @@ async function submitRenewal() {
         >
           <img
             :src="displayImageUrl"
-            :alt="credential.name || 'Credential Image'"
+            :alt="credential.name || t('pub.cred.imageAlt')"
             class="w-full h-full object-contain"
             @error="handleImageError"
           >
           <div class="absolute bottom-4 right-4 flex gap-2">
+            <!-- FORK: tolto lo scaricamento dell'immagine SVG di CERTo (non contiene la credenziale): si usa il kit -->
             <button
               class="p-2 rounded-lg bg-white/90 hover:bg-white shadow-lg transition-colors"
-              title="Download image"
-              @click="downloadCredential"
-            >
-              <div class="i-lucide-download w-5 h-5" />
-            </button>
-            <button
-              class="p-2 rounded-lg bg-white/90 hover:bg-white shadow-lg transition-colors"
-              title="Share credential"
+              :title="t('pub.cred.share')"
               @click="shareCredential"
             >
               <div class="i-lucide-share w-5 h-5" />
@@ -754,7 +841,7 @@ async function submitRenewal() {
         <!-- Credential Details -->
         <div class="p-6">
           <h1 class="text-3xl font-bold mb-4">
-            {{ credential.name || 'Unnamed Credential' }}
+            {{ credential.name || t('pub.cred.unnamed') }}
           </h1>
 
           <div class="prose max-w-none mb-6">
@@ -767,7 +854,7 @@ async function submitRenewal() {
             <div class="space-y-4">
               <div>
                 <div class="text-sm font-medium text-gray-500">
-                  Issued On
+                  {{ t('pub.cred.issuedOn') }}
                 </div>
                 <div class="mt-1">
                   {{ formattedIssuanceDate }}
@@ -775,7 +862,7 @@ async function submitRenewal() {
               </div>
               <div>
                 <div class="text-sm font-medium text-gray-500">
-                  Expires On
+                  {{ t('pub.cred.expiresOn') }}
                 </div>
                 <div class="mt-1">
                   {{ formattedExpirationDate }}
@@ -784,7 +871,7 @@ async function submitRenewal() {
               <!-- Recipient Name -->
               <div v-if="verificationResult?.rawCredential?.recipient?.name">
                 <div class="text-sm font-medium text-gray-500">
-                  Recipient
+                  {{ t('pub.cred.recipient') }}
                 </div>
                 <div class="mt-1">
                   {{ verificationResult?.rawCredential?.recipient?.name }}
@@ -795,7 +882,7 @@ async function submitRenewal() {
             <!-- Issuer -->
             <div v-if="credential.issuer" class="space-y-2">
               <div class="text-sm font-medium text-gray-500">
-                Issued By
+                {{ t('pub.cred.issuedBy') }}
               </div>
               <div class="flex items-center">
                 <img
@@ -809,13 +896,13 @@ async function submitRenewal() {
                     {{ credential.issuer.name }}
                   </div>
                   <a
-                    v-if="credential.issuer.url"
-                    :href="credential.issuer.url"
+                    v-if="safeUrl(credential.issuer.url)"
+                    :href="safeUrl(credential.issuer.url)!"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="text-sm text-primary-500 hover:text-primary-600"
                   >
-                    Visit Website
+                    {{ t('pub.cred.visitWebsite') }}
                   </a>
                 </div>
               </div>
@@ -824,12 +911,12 @@ async function submitRenewal() {
             <!-- Verify -->
             <div class="space-y-2">
               <div class="text-sm font-medium text-gray-500">
-                Verify
+                {{ t('pub.cred.verify') }}
               </div>
               <img
                 v-if="qrCodeDataUrl"
                 :src="qrCodeDataUrl"
-                alt="QR code linking to this credential's verification page"
+                :alt="t('pub.cred.qrAlt')"
                 class="w-20 h-20"
               >
               <a
@@ -851,7 +938,7 @@ async function submitRenewal() {
         class="mb-8 p-6 rounded-2xl bg-white/80 backdrop-blur-lg border border-gray-200 shadow-xl"
       >
         <h2 class="text-2xl font-semibold mb-4">
-          Achievement Details
+          {{ t('pub.cred.achievement') }}
         </h2>
 
         <div class="prose max-w-none">
@@ -861,7 +948,7 @@ async function submitRenewal() {
           <!-- Criteria -->
           <div v-if="credential.credentialSubject.achievement.criteria?.narrative" class="mt-6">
             <h4 class="font-medium mb-2">
-              Criteria
+              {{ t('pub.cred.criteria') }}
             </h4>
             <p>{{ credential.credentialSubject.achievement.criteria.narrative }}</p>
           </div>
@@ -872,7 +959,7 @@ async function submitRenewal() {
             class="mt-6"
           >
             <h4 class="font-medium mb-2">
-              Alignments
+              {{ t('pub.cred.alignments') }}
             </h4>
             <div class="space-y-4">
               <div
@@ -888,12 +975,13 @@ async function submitRenewal() {
                 </p>
                 <div class="mt-2">
                   <a
-                    :href="alignment.targetUrl"
+                    v-if="safeUrl(alignment.targetUrl)"
+                    :href="safeUrl(alignment.targetUrl)!"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="text-sm text-primary-500 hover:text-primary-600"
                   >
-                    Learn More
+                    {{ t('pub.cred.learnMore') }}
                   </a>
                 </div>
               </div>
@@ -908,7 +996,7 @@ async function submitRenewal() {
         class="mb-8 p-6 rounded-2xl bg-white/80 backdrop-blur-lg border border-gray-200 shadow-xl"
       >
         <h2 class="text-2xl font-semibold mb-4">
-          Evidence
+          {{ t('pub.cred.evidence') }}
         </h2>
         <div class="space-y-4">
           <div

@@ -37,8 +37,10 @@ function resolve(obj: Record<string, any>, key: string): string | undefined {
 }
 
 export function useI18n() {
-  const locale = useState<LocaleCode>('locale', () => 'en')
   const localeCookie = useCookie<LocaleCode>('certo_locale', { maxAge: 60 * 60 * 24 * 365 })
+  // FORK: Italian by default; a saved preference (cookie) wins, also during SSR.
+  const locale = useState<LocaleCode>('locale', () =>
+    localeCookie.value && localeCookie.value in MESSAGES ? localeCookie.value : 'it')
 
   /** Translate a dot-notation key, with optional `{param}` interpolation */
   function t(key: string, params?: Record<string, string>): string {
@@ -51,7 +53,7 @@ export function useI18n() {
   }
 
   function setLocale(code: LocaleCode | string) {
-    const safe = (code in MESSAGES ? code : 'en') as LocaleCode
+    const safe = (code in MESSAGES ? code : 'it') as LocaleCode
     locale.value = safe
     localeCookie.value = safe
   }

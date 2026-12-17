@@ -8,7 +8,7 @@
     "description": "Open Badges 3.0 Profile for issuers and recipients"
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
@@ -18,6 +18,26 @@
     },
     "email": {
       "type": "email"
+    },
+    "givenName": {
+      "type": "string"
+    },
+    "familyName": {
+      "type": "string"
+    },
+    "personalIdType": {
+      "type": "enumeration",
+      "enum": [
+        "national",
+        "foreign"
+      ]
+    },
+    "personalIdNumber": {
+      "type": "string",
+      "private": true
+    },
+    "personalIdCountry": {
+      "type": "string"
     },
     "url": {
       "type": "string"
@@ -31,7 +51,9 @@
     "image": {
       "type": "media",
       "multiple": false,
-      "allowedTypes": ["images"]
+      "allowedTypes": [
+        "images"
+      ]
     },
     "publicKey": {
       "type": "component",
@@ -40,7 +62,11 @@
     },
     "profileType": {
       "type": "enumeration",
-      "enum": ["Issuer", "Recipient", "Both"],
+      "enum": [
+        "Issuer",
+        "Recipient",
+        "Both"
+      ],
       "default": "Both"
     },
     "owner": {
@@ -76,4 +102,4 @@
       "mappedBy": "issuer"
     }
   }
-} 
+}

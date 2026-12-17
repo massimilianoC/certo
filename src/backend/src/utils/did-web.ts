@@ -1,3 +1,5 @@
+import { safeFetchJson } from './safe-fetch' // FORK
+
 export interface DidWebDocument {
   id?: string
   verificationMethod?: Array<{ id?: string; [key: string]: unknown }> | { id?: string; [key: string]: unknown }
@@ -33,11 +35,20 @@ export function didWebDocumentUrl(didUrl: string): string {
 
 export async function resolveDidWeb(
   didUrl: string,
-  fetcher: typeof fetch = fetch,
+  fetcher?: typeof fetch,
 ): Promise<DidWebDocument> {
+  // FORK: senza fetcher esplicito la richiesta passa da safeFetchJson (SSRF, redirect,
+  // timeout 5 s, tetto 256 KB, errori generici). Il fetcher iniettato serve ai test.
+  if (!fetcher) {
+    return safeFetchJson<DidWebDocument>(didWebDocumentUrl(didUrl), {
+      errorMessage: 'Documento DID non raggiungibile',
+      headers: { Accept: 'application/did+json, application/json' },
+    })
+  }
   const response = await fetcher(didWebDocumentUrl(didUrl), {
     headers: { Accept: 'application/did+json, application/json' },
-    signal: AbortSignal.timeout(10000),
+    redirect: 'error', // FORK
+    signal: AbortSignal.timeout(5000),
   })
 
   if (!response.ok) {

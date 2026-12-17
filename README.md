@@ -1,4 +1,36 @@
-# Certo
+# Certo — fork con firma Open Badges 3.0 verificabile da terzi
+
+> Questo repository è un **fork** di [Certo](https://github.com/Schroedinger-Hat/certo) (Schroedinger Hat, AGPL-3.0). Non è il progetto ufficiale e non è sostenuto dai suoi autori. La documentazione originale segue più sotto, invariata: dove il fork cambia il comportamento valgono i documenti elencati qui.
+>
+> Versione modificata da Massimiliano Camillucci, novembre-dicembre 2026 (AGPL-3.0, §5a). L'elenco delle modifiche è qui sotto e nei commenti `FORK:` del codice.
+>
+> *A fork of Certo that issues Open Badges 3.0 credentials third-party validators can verify (VC-JWT RS256, did:web, 1EdTech revocation list), with an Italian operator UI, public pages in Italian and English and a members-only access policy. Original README below.*
+
+## Cosa cambia rispetto a Certo
+
+- **Firma verificabile da terzi.** Le credenziali sono VC-JWT RS256 firmate con la chiave dell'emittente, pubblicata con `did:web`. Il formato è lo stesso di una credenziale di prova validata su [verifybadge.org](https://verifybadge.org) (1EdTech) con 0 errori. La firma originale di Certo non risultava verificabile da strumenti esterni.
+- **Revoca interoperabile:** lista `1EdTechRevocationList` pubblica, aggiornata a ogni revoca.
+- **Kit per il destinatario:** attestato PDF/A-3 firmato con QR di verifica, badge PNG con la credenziale incorporata, ZIP con istruzioni. Tutto arriva per email; i destinatari non hanno bisogno di un account.
+- **Verifica pubblica dal link o dal QR**, in sola lettura e senza dati di contatto. Gli operatori verificano sul portale ogni formato consegnato (JWT, JSON, PNG, SVG, PDF, ZIP); chiunque verifica JWT e PNG su validatori indipendenti.
+- **Email del destinatario con hash salato** nella credenziale firmata, non in chiaro.
+- **Accesso "solo iscritti":** senza login si può solo validare in lettura. Tutto il resto è riservato agli operatori, con controllo di proprietà. Vedi [docs/sicurezza-privacy.md](docs/sicurezza-privacy.md).
+- **Identità del destinatario:** nome e cognome separati e identificativo personale facoltativo o obbligatorio (codice fiscale o documento estero), nella credenziale solo come hash salato.
+- **Archivio di processo e registro:** per ogni emissione e revoca un pacchetto con credenziale, attestato, metadati e impronte; registro immutabile delle azioni; export CSV per l'operatore.
+- **Interfaccia in italiano** per gli operatori, ridotta a verifica ed emissione; **pagine pubbliche in italiano e inglese**.
+- **Backup** giornaliero con copia cifrata facoltativa fuori dal server ([deploy/backup](deploy/backup/README.md)).
+- **Configurabile:** nel codice non ci sono valori di un ente specifico. Identità, firma e grafica si impostano con variabili d'ambiente: [docs/configurazione.md](docs/configurazione.md).
+
+Le modifiche ai file originali sono marcate con commenti `// FORK:` (o `<!-- FORK: -->`). Il codice nuovo sta soprattutto in `src/backend/src/openbadges/` e `src/backend/src/middlewares/access-policy.ts`.
+
+## Avvertenze
+
+- Prima di esporre un'installazione a Internet, segui la checklist in [docs/sicurezza-privacy.md](docs/sicurezza-privacy.md). Il proxy davanti al servizio, i backup e l'informativa privacy restano a carico di chi installa.
+- "Verificabile da terzi" vuol dire che firma e revoca sono controllabili con gli strumenti di 1EdTech. Non è una certificazione 1EdTech del prodotto e non dà valore legale alle credenziali.
+- Licenza AGPL-3.0: chi offre il servizio in rete deve mettere a disposizione degli utenti il sorgente della versione in esercizio. Il portale lo prevede (`NUXT_PUBLIC_SOURCE_URL`).
+
+---
+
+# Certo (README originale)
 
 [![GitHub Stars](https://img.shields.io/github/stars/Schroedinger-Hat/certo?style=social)](https://github.com/Schroedinger-Hat/certo)
 [![License: AGPL 3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)

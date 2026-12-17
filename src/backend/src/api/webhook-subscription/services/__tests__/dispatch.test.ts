@@ -1,6 +1,18 @@
 import { createHmac } from 'crypto'
 import createDispatcher from '../dispatch'
 
+// FORK: le destinazioni passano da assertSafeUrl (SSRF); nei test niente DNS reale
+jest.mock('../../../../utils/safe-fetch', () => {
+  const actual = jest.requireActual('../../../../utils/safe-fetch')
+  return {
+    ...actual,
+    assertSafeUrl: jest.fn(async (url: string, message: string) => {
+      if (/\/\/(127\.|10\.|169\.254\.|localhost)/.test(url)) throw new actual.SafeFetchError(message)
+      return new URL(url)
+    }),
+  }
+})
+
 function createFakeStrapi(subscriptions: any[]) {
   return {
     entityService: {
@@ -101,5 +113,17 @@ describe('webhook dispatch', () => {
 
     await expect(service.dispatch('credential.issued', {})).resolves.toBeUndefined()
     expect(strapi.log.warn).toHaveBeenCalledWith(expect.stringContaining('HTTP 500'))
+  })
+
+  // FORK: nessuna consegna verso reti interne
+  it('does not deliver to internal addresses', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true })
+    global.fetch = fetchMock as any
+    const strapi = createFakeStrapi([
+      { url: 'https://169.254.169.254/latest', events: ['credential.issued'], secret: 's', enabled: true },
+    ])
+    const service = createDispatcher({ strapi } as any)
+    await service.dispatch('credential.issued', { credentialId: 'urn:uuid:1' })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
